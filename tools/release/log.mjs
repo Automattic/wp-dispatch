@@ -73,7 +73,7 @@ const html = `<!doctype html>
 </div></header>
 <main>
   <h1>What's new</h1>
-  <p class="lede">Every release of Dispatch, newest first. Dispatch updates itself, so you'll get these on your Mac within a day. (New downloads are paused while Dispatch gets signed by Apple.)</p>
+  <p class="lede">Every release of Dispatch, newest first. Dispatch updates itself, so you'll get these on your Mac within a day. (For now, Dispatch is only for Automatticians.)</p>
 ${releases.map((r) => `  <article id="v${r.version}">
     <h2>Dispatch ${r.version}</h2>
     ${r.date ? `<time datetime="${r.date.toISOString().slice(0, 10)}">${day(r.date)}</time>` : ""}
