@@ -52,8 +52,8 @@ enum ReaderPage {
         <header>
           \((eyebrowHTML ?? eyebrow.map(escape)).map { "<div class=eyebrow>\($0)</div>" } ?? "")
           <h1>\(title)</h1>
-          <div class=byline>\(avatarTag)<span>\(byline)</span></div>
-          <div class=chips><span id=time class=chip></span><button id=jump class="chip me" hidden></button></div>
+          <div class=byline>\(avatarTag)<span>\(byline)<span class=sep>·</span><span id=time></span></span></div>
+          <div class=chips><button id=jump class="chip me" hidden></button></div>
           \(likersTag)
         </header>
         <article id=content>\(MediaLoader.route(content))</article>
@@ -128,7 +128,7 @@ enum ReaderPage {
         <article id=content>
           <div class=label>\(replying)</div>
           <div class=thread>\(parent.map { bubble($0, "parent") } ?? "")\(bubble(comment, "this"))</div>
-          <div class=chips><span id=time class=chip hidden></span><button id=jump class="chip me" hidden></button></div>
+          <div class=chips><button id=jump class="chip me" hidden></button></div>
           \(likersTag)
         </article>
         <script nonce=\(nonce)>const TERMS = \(termsJSON);\(js)</script>
@@ -181,7 +181,7 @@ enum ReaderPage {
     .avatar { width:20px; height:20px; border-radius:50%; }
     .sep { margin:0 6px; opacity:.6; }
     .chips { display:flex; gap:6px; margin-top:12px; }
-    .chips:empty, .chip:empty { display:none; }
+    .chips:empty, .chip:empty, .chips:not(:has(> :not([hidden]))) { display:none; }
     .chip { font:500 11px -apple-system; padding:3px 9px; border-radius:20px; background:var(--chip);
             color:var(--muted); border:0; }
     .chip.me { background:var(--mark); color:var(--fg); cursor:pointer; }
@@ -243,10 +243,16 @@ enum ReaderPage {
       }
       addEventListener('scroll', () => hc.postMessage({ enter: false }), { passive: true });
     }
+    // A picture that doesn't load leaves an empty, outlined box. Drop it instead.
+    for (const img of document.querySelectorAll('img.avatar, img.av, .liker img')) {
+      const gone = () => img.classList.contains('av') ? img.replaceWith(Object.assign(document.createElement('span'), { className: 'av' })) : img.remove();
+      if (img.complete && !img.naturalWidth) gone(); else img.addEventListener('error', gone);
+    }
+
     const content = document.getElementById('content');
     const words = content.innerText.split(/\\s+/).filter(Boolean).length;
-    document.getElementById('time').textContent =
-      words < 120 ? 'Quick read' : Math.max(1, Math.round(words / 230)) + ' min read';
+    const time = document.getElementById('time'); // posts only: a comment's page has no reading time
+    if (time) time.textContent = Math.max(1, Math.round(words / 230)) + ' min read';
 
     const esc = s => s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
     const terms = TERMS.slice().sort((a, b) => b.length - a.length);

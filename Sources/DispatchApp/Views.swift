@@ -153,7 +153,7 @@ struct MoreMenu: View {
             Button("Check for Updates…") { Updates.shared.checkForUpdates() }
             Text("Dispatch \(Updates.shared.versionLabel)")
             Divider()
-            Button("Sign out") { store.signOut() }
+            Button("Sign Out") { store.signOut() }
             Button("Restart") { Updates.relaunch() }
             Button("Quit") { NSApp.terminate(nil) }
         } label: {
@@ -301,11 +301,12 @@ struct KeyboardHelp: View {
     @ViewBuilder private var columns: some View {
         ForEach(groups, id: \.0) { title, rows in
             VStack(alignment: .leading, spacing: 7) {
-                Text(title.uppercased()).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
                 ForEach(rows, id: \.what) { row in
                     HStack(spacing: 8) {
+                        // One fixed column, so every description starts at the same place.
                         HStack(spacing: 3) { ForEach(row.keys, id: \.self) { Keycap($0) } }
-                            .frame(minWidth: 76, alignment: .leading)
+                            .frame(width: 116, alignment: .leading)
                         Text(row.what).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -344,6 +345,8 @@ struct Keycap: View {
     var body: some View {
         Text(key)
             .font(.system(size: 11, weight: .semibold))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 20)
             .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.07)))
@@ -798,7 +801,7 @@ struct EmptyState: View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 28, weight: .light)).padding(.bottom, 2)
             Text(title).font(.system(size: 13, weight: .medium))
-            if let detail { Text(detail).font(.system(size: 11.5)).foregroundStyle(.tertiary) }
+            if let detail { Text(detail).font(.system(size: 12)) }
         }
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
@@ -835,8 +838,6 @@ struct SelectableRow<Content: View>: View {
                         if selected {
                             RoundedRectangle(cornerRadius: 10)
                                 .fill(Color.accentColor.opacity(0.16))
-                                .overlay(RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1))
                                 .matchedGeometryEffect(id: "selection", in: selection)
                         }
                     }
@@ -2156,7 +2157,7 @@ struct SetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(nsImage: WordPressLogo.image).resizable().frame(width: 28, height: 28).opacity(0.85)
+                Image(nsImage: WordPressLogo.image).resizable().frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.sessionExpired ? "Session expired" : "Connect WordPress.com").font(.headline)
                     Text(store.sessionExpired

@@ -36,9 +36,13 @@ final class Reminders: ObservableObject {
     func reminder(_ id: String) -> Reminder? { all.first { $0.id == id } }
 
     func remind(_ note: Note, at due: Date) {
+        // Lead with the post when there is one ("Design crit" / "Theo mentioned you"), so the
+        // title doesn't end on a dangling "on".
+        var what = [note.actor, note.action].compactMap { $0 }.joined(separator: " ")
+        for tail in [" on", " to"] where note.target != nil && what.hasSuffix(tail) { what.removeLast(tail.count) }
         add(Reminder(id: Reminder.id(note: note), due: due,
-                     title: [note.actor, note.action].compactMap { $0 }.joined(separator: " "),
-                     subtitle: note.target, noteID: note.id, post: nil, url: note.url))
+                     title: note.target ?? what, subtitle: note.target == nil ? nil : what,
+                     noteID: note.id, post: nil, url: note.url))
     }
 
     func remind(_ post: ReaderPost, at due: Date) {

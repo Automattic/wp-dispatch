@@ -23,6 +23,13 @@ enum Demo {
 
     /// The website's scenes (`SCENES` in site/sim.js). Keep the two lists in step.
     static let scenes = ["notifications", "note-open", "comments-open", "comments-full", "reply-open", "reader", "reader-post", "xposts", "later", "keys"]
+
+    /// `DISPATCH_SCENES=a,b` renders only those scenes, plus the states the website doesn't
+    /// show (`signin`, `caught-up`, `saved-empty`, `error`). `DISPATCH_APPEARANCE=dark` renders in Dark Mode.
+    static let renderScenes = ProcessInfo.processInfo.environment["DISPATCH_SCENES"]
+        .map { $0.split(separator: ",").map(String.init) } ?? scenes
+    static let renderAppearance: NSAppearance.Name =
+        ProcessInfo.processInfo.environment["DISPATCH_APPEARANCE"] == "dark" ? .darkAqua : .aqua
 }
 
 // MARK: - Made-up WordPress.com
@@ -325,13 +332,17 @@ enum DemoRender {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         await c.store.refresh()
 
-        for scene in Demo.scenes {
+        for scene in Demo.renderScenes {
             await stage(scene, c)
             let width = c.listWidth + (c.showDetail ? c.detailWidth + 1 : 0)
+            let height = c.store.isConnected ? height : 150 // the signed-out panel's height
             let host = NSHostingView(rootView: AnyView(
                 RootView()
+                    // Offscreen there's nothing behind the panel's blur, so stand in for it.
+                    .background(Demo.renderAppearance == .darkAqua ? Color(nsColor: .windowBackgroundColor) : .white)
                     .environmentObject(c.store).environmentObject(c.reader).environmentObject(c)))
-            host.appearance = NSAppearance(named: .aqua)
+            host.sizingOptions = []
+            host.appearance = NSAppearance(named: Demo.renderAppearance)
             host.frame = NSRect(x: 0, y: 0, width: width, height: height)
             // Never on screen: far off to the side, and see-through.
             let window = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
@@ -368,6 +379,13 @@ enum DemoRender {
         switch scene {
         case "note-open": if let n = notes.first(where: { $0.id == 2 }) { c.select(n) }
         case "keys": c.showingKeys = true
+        case "signin": c.store.signOut() // last: the demo can't sign back in
+        case "caught-up": c.unreadOnly = true; c.store.notes.indices.forEach { c.store.notes[$0].read = 1 }
+        case "saved-empty":
+            c.switchSection(.reader)
+            c.reader.show(.saved)
+            await c.reader.refresh()
+        case "error": c.store.error = friendly(URLError(.notConnectedToInternet))
         case "reply-open": if let n = notes.first(where: { $0.id == 4 }) { c.select(n) }
         case "later":
             // A notification for tomorrow morning and a post in three hours, as the site's scene has.
