@@ -68,7 +68,8 @@ Both homes share an `NSVisualEffectView` background with a stretchable rounded m
 
 ## Views
 
-**`Views.swift`**
+The SwiftUI views are split by place: `RootView.swift`, `ListPane.swift` (section tabs, filters, the ⋯ menu), `Lists.swift` (the lists, error banner, empty states), `Rows.swift`, `DetailPane.swift` (the reader pane and its web content), `Comments.swift`, `Later.swift`, `Introduction.swift`, `KeyboardHelp.swift`, `Setup.swift`, plus `Controls.swift` for shared controls and `Text.swift` for text size and HTML-to-text helpers.
+
 - `RootView` lays out the reader and list side by side, trailing-aligned and clipped, so the reader slides out from behind the list.
 - `ListPane` has two rows: the section tabs plus chrome buttons, then the filters.
 - Notification rows, post rows and compact `XPostRow`s.

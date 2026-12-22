@@ -63,7 +63,10 @@ docs/                  Everything else worth knowing
 |---|---|
 | `main.swift`, `App.swift` | Plain AppKit entry point and startup. |
 | `PanelController.swift` | Status item, attached panel, detached window, sizing, animations, keyboard. |
-| `Views.swift` | All SwiftUI views. |
+| `RootView.swift`, `ListPane.swift`, `Lists.swift`, `Rows.swift` | The panel's layout, the list pane's tabs and filters, the lists, their rows. |
+| `DetailPane.swift`, `Comments.swift` | The reader pane and its comments drawer. |
+| `Later.swift`, `Introduction.swift`, `KeyboardHelp.swift`, `Setup.swift` | Later, the first-run tour, Keyboard Shortcuts, the sign-in screen. |
+| `Controls.swift`, `Text.swift` | Shared controls (pills, like star, resize handles) and text helpers. |
 | `Store.swift` | Sign-in state, notifications, REST helper, session expiry. |
 | `ReaderStore.swift` | Reader feeds, post likes, saves, x-posts, comments. |
 | `Reader.swift` | Reader HTML template, `WKWebView` wrapper, W logo. |
