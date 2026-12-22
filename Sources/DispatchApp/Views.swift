@@ -1367,7 +1367,9 @@ struct CommentsDrawer: View {
             comments?[i].likeCount += like ? 1 : -1
         }
         Task {
-            let result = try? await reader.setLike(like, comment: comment.id, site: site)
+            var result: (iLike: Bool, count: Int)?
+            do { result = try await reader.setLike(like, comment: comment.id, site: site) }
+            catch { sendError = (like ? "Couldn’t like that comment. " : "Couldn’t remove your like. ") + friendly(error) }
             guard let j = comments?.firstIndex(where: { $0.id == comment.id }) else { return }
             comments?[j].iLike = result?.iLike ?? !like
             comments?[j].likeCount = result?.count ?? comment.likeCount

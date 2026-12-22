@@ -355,10 +355,12 @@ final class ReaderStore: ObservableObject {
             ? ("seen-posts/seen/\(action)", ["feed_id": post.feed_ID ?? post.site_ID, "feed_item_ids": [post.feed_item_ID ?? post.postID], "source": "reader-web"])
             : ("seen-posts/seen/blog/\(action)", ["blog_id": post.site_ID, "post_ids": [post.postID], "source": "reader-web"])
         Task {
-            guard let data = try? JSONSerialization.data(withJSONObject: body),
-                  (try? await store.request(path, version: "wpcom/v2", method: "POST", body: data)) != nil else {
-                seenNow[post.id] = !seen // put it back
-                return
+            do {
+                let data = try JSONSerialization.data(withJSONObject: body)
+                _ = try await store.request(path, version: "wpcom/v2", method: "POST", body: data)
+            } catch {
+                seenNow[post.id] = !seen // put it back, and say why it went back
+                self.error = (seen ? "Couldn’t mark it as read. " : "Couldn’t mark it as unread. ") + friendly(error)
             }
         }
     }
@@ -527,11 +529,12 @@ final class ReaderStore: ObservableObject {
         likes[key] = LikeState(liked: like, count: max(0, before.count + (like ? 1 : -1)))
         struct Response: Decodable { let i_like: Bool; let like_count: Int }
         let path = "sites/\(t.site)/posts/\(t.post)/likes/" + (like ? "new" : "mine/delete")
-        if let data = try? await store.request(path, method: "POST"),
-           let r = try? JSONDecoder().decode(Response.self, from: data) {
+        do {
+            let r = try JSONDecoder().decode(Response.self, from: try await store.request(path, method: "POST"))
             likes[key] = LikeState(liked: r.i_like, count: r.like_count)
-        } else {
+        } catch {
             likes[key] = before
+            self.error = (like ? "Couldn’t like it. " : "Couldn’t remove your like. ") + friendly(error)
         }
     }
 
@@ -605,8 +608,7 @@ final class ReaderStore: ObservableObject {
                 (saved, savedKeys) = before
                 if feed == .saved { posts = saved }
                 persist()
-                self.error = wasSaved ? "Couldn’t remove it from Saved: \(error.localizedDescription)"
-                    : "Couldn’t save it: \(error.localizedDescription)"
+                self.error = (wasSaved ? "Couldn’t remove it from Saved. " : "Couldn’t save it. ") + friendly(error)
             }
         }
     }

@@ -110,6 +110,18 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
+    /// A reply typed into a banner has nowhere else to show an error, so say so in another banner,
+    /// with the text, so it isn't lost. Clicking it opens the notification.
+    private func replyFailed(_ note: Note, text: String, error: Error) {
+        let content = UNMutableNotificationContent()
+        content.title = "Couldn’t send your reply"
+        content.subtitle = friendly(error)
+        content.body = text
+        content.userInfo = ["note": note.id]
+        content.categoryIdentifier = "note"
+        deliver("reply-failed-\(note.id)", content)
+    }
+
     // MARK: Sign-in
 
     /// WordPress.com sign-ins last about two weeks and can't renew themselves. Once one runs out
@@ -178,7 +190,10 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             guard let note, let site = note.meta?.ids?.site, let post = note.meta?.ids?.post,
                   let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
             c.store.markRead(note)
-            Task { _ = try? await c.reader.postComment(text, site: site, post: post, replyingTo: note.meta?.ids?.comment) }
+            Task {
+                do { _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: note.meta?.ids?.comment) }
+                catch { replyFailed(note, text: text, error: error) }
+            }
         case "read":
             if let note { c.store.markRead(note) }
         case "later":

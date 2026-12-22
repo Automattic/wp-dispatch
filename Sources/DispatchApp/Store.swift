@@ -182,8 +182,16 @@ final class Store: ObservableObject {
     func markUnread(_ note: Note) {
         guard !note.isUnread, let i = notes.firstIndex(where: { $0.id == note.id }) else { return }
         notes[i].read = 0
-        let body = try? JSONSerialization.data(withJSONObject: ["counts": ["\(note.id)": -1]])
-        Task { _ = try? await request("notifications/read", method: "POST", body: body) }
+        Task {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: ["counts": ["\(note.id)": -1]])
+                _ = try await request("notifications/read", method: "POST", body: body)
+            } catch {
+                // Put the dot back as it was, and say so, rather than let the next refresh undo it unexplained.
+                if let j = notes.firstIndex(where: { $0.id == note.id }) { notes[j].read = 1 }
+                self.error = "Couldn’t mark it as unread. " + friendly(error)
+            }
+        }
     }
 
     func markAllRead() async {
@@ -194,9 +202,15 @@ final class Store: ObservableObject {
     private func markRead(_ ids: [Int]) async {
         guard !ids.isEmpty else { return }
         for i in notes.indices where ids.contains(notes[i].id) { notes[i].read = 1 }
-        let counts = Dictionary(uniqueKeysWithValues: ids.map { ("\($0)", 1) })
-        let body = try? JSONSerialization.data(withJSONObject: ["counts": counts])
-        _ = try? await request("notifications/read", method: "POST", body: body)
+        do {
+            let counts = Dictionary(uniqueKeysWithValues: ids.map { ("\($0)", 1) })
+            let body = try JSONSerialization.data(withJSONObject: ["counts": counts])
+            _ = try await request("notifications/read", method: "POST", body: body)
+        } catch {
+            // Put the dots back and say so, rather than let the next refresh bring them back unexplained.
+            for i in notes.indices where ids.contains(notes[i].id) { notes[i].read = 0 }
+            self.error = (ids.count == 1 ? "Couldn’t mark it as read. " : "Couldn’t mark them as read. ") + friendly(error)
+        }
     }
 
     // MARK: Reader
