@@ -91,6 +91,13 @@ final class Store: ObservableObject {
     /// Words to highlight in the reader: @username, full name, first name.
     private(set) var mentionTerms: [String] = []
     private var pages: [Int: String] = [:]
+    /// Bumped by `clearPages`, so a page that was still being built then isn't cached after it.
+    private var pagesGeneration = 0
+
+    private func clearPages() {
+        pages = [:]
+        pagesGeneration += 1
+    }
 
     private let oauth = OAuth()
     private var timer: Timer?
@@ -132,7 +139,7 @@ final class Store: ObservableObject {
         Credentials.set("tokenExpires", nil)
         token = nil
         notes = []
-        pages = [:]
+        clearPages()
     }
 
     private func expireSession() {
@@ -153,7 +160,7 @@ final class Store: ObservableObject {
             notes = try JSONDecoder().decode(Response.self, from: data).notes
             // Built pages last until the next refresh, so edits and new replies show up and the
             // cache doesn't grow for the life of the app. An open page stays as it is.
-            pages = [:]
+            clearPages()
             Alerts.shared.announce(notes)
             updatedAt = .now
             error = nil
@@ -221,8 +228,9 @@ final class Store: ObservableObject {
     /// Full HTML page for the reader, fetched from the post/comment the note points at.
     func page(for note: Note) async -> String {
         if let cached = pages[note.id] { return cached }
+        let generation = pagesGeneration
         let html = await buildPage(for: note)
-        pages[note.id] = html
+        if generation == pagesGeneration { pages[note.id] = html }
         return html
     }
 
