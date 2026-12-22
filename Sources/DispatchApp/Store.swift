@@ -192,7 +192,8 @@ final class Store: ObservableObject {
             updatedAt = .now
             error = nil
         } catch {
-            self.error = friendly(error)
+            // An old account's failure isn't news for the one signed in now.
+            if token == asked { self.error = friendly(error) }
         }
     }
 
