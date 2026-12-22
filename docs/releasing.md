@@ -32,7 +32,7 @@ Buildkite builds the app from the repo, `Info.plist` included, so the version ha
 
 The site says Dispatch is coming soon for Automatticians, and `/download` redirects to that notice. `release.sh` doesn't change the page's copy, but it does point `/download` at the new zip, and the zip and `appcast.xml` are public once published (Sparkle can't sign in). So decide who can download before a real release; the options are in Bond's `areas/felix/dispatch/docs/site-access.md`.
 
-The unsigned builds 0.1.0 to 0.6.0 are gone from the site and aren't supported: the appcast doesn't offer them an update.
+The unsigned builds 0.1.0 to 0.6.0 are gone from the site and aren't supported. Nothing in the release process is there for them.
 
 ## Ship an update
 
@@ -94,7 +94,7 @@ The unsigned builds 0.1.0 to 0.6.0 are gone from the site and aren't supported: 
    git push
    ```
 
-After a `--dry-run`, `git diff site` shows what it changed; `git checkout site` undoes it. If the release stops on the zip, fix the build (or bump again and rebuild on Buildkite) and run the same command again.
+A `--dry-run` leaves `site/` alone: it works on a copy in `build/dry-run/site/` (made fresh each time) and prints the command to compare the two. If the release stops on the zip, fix the build (or bump again and rebuild on Buildkite) and run the same command again.
 
 To test the script without a notarized zip, `RELEASE_ALLOW_UNSIGNED=1` turns the signature check into a warning. It only works with `--dry-run`.
 

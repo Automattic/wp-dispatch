@@ -5,7 +5,8 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
-const site = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
+// Pass a folder to build a copy of the site's log instead (release.sh's dry run does).
+const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
 const appcast = fs.readFileSync(path.join(site, "appcast.xml"), "utf8");
 const releases = [...appcast.matchAll(/<item>[\s\S]*?<\/item>/g)].map(([item]) => ({
   version: item.match(/<sparkle:shortVersionString>([^<]+)/)?.[1],
@@ -88,4 +89,4 @@ ${releases.map((r) => `  <article id="v${r.version}">
 </html>
 `;
 fs.writeFileSync(path.join(site, "releases", "index.html"), html);
-console.log(`Wrote site/releases/index.html (${releases.length} releases)`);
+console.log(`Wrote ${path.relative(process.cwd(), path.join(site, "releases", "index.html"))} (${releases.length} releases)`);

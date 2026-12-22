@@ -13,7 +13,9 @@
 #       3. EdDSA-signs the zip with the Sparkle key in the login Keychain (account "dispatch"),
 #       4. writes site/appcast.xml with this one release (no deltas, no older versions),
 #       5. puts the zip in site/releases/ and points /download at it,
-#       6. publishes site/ to the Dispatch Space. --dry-run does everything except this step.
+#       6. publishes site/ to the Dispatch Space.
+#       --dry-run does everything except publishing, on a copy of the site in build/dry-run/site/,
+#       so site/ is left as it was.
 #
 # It never changes the site's copy or who can download: only the files listed above.
 # Full runbook: docs/releasing.md
@@ -82,9 +84,11 @@ KEY=$(plist SUPublicEDKey $PLIST)
 # The app in the zip: the right app, the right version, signed by Automattic and notarized.
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+cp "$ZIP_IN" "$WORK/Dispatch.zip" # a copy, in case the input is in site/releases
+ZIP_IN=$WORK/Dispatch.zip
 ditto -x -k "$ZIP_IN" "$WORK"
 APP=$WORK/Dispatch.app
-[[ -d $APP ]] || fail "$ZIP_IN doesn't have Dispatch.app at its top level."
+[[ -d $APP ]] || fail "$2 doesn't have Dispatch.app at its top level."
 INFO=$APP/Contents/Info.plist
 [[ "$(plist CFBundleIdentifier $INFO)" == "$BUNDLE_ID" ]] || fail "The app in the zip isn't $BUNDLE_ID."
 [[ "$(plist CFBundleShortVersionString $INFO)" == "$VERSION" && "$(plist CFBundleVersion $INFO)" == "$BUILD" ]] ||
@@ -98,14 +102,22 @@ signed() {
   spctl --assess --type execute "$APP" 2>&1 || return 1
 }
 if ! PROBLEM=$(signed); then
-  $ALLOW_UNSIGNED || fail "The app in $ZIP_IN isn't a notarized Developer ID build: $PROBLEM"
+  $ALLOW_UNSIGNED || fail "The app in $2 isn't a notarized Developer ID build: $PROBLEM"
   print "Warning: the app isn't a notarized Developer ID build ($PROBLEM). Going on because RELEASE_ALLOW_UNSIGNED is set."
 fi
-print "Dispatch $VERSION ($BUILD), from $ZIP_IN"
+print "Dispatch $VERSION ($BUILD), from $2"
 
-# Only this release's zip goes in site/releases: publishing replaces the whole Space.
-ZIP=site/releases/Dispatch-$VERSION.zip
-rm -rf site/releases/*.zip(N) site/releases/*.delta(N) site/releases/old_updates
+# A dry run works on a fresh copy of the site, so site/ never holds a build that wasn't released.
+SITE=site
+if $DRY_RUN; then
+  SITE=build/dry-run/site
+  rm -rf build/dry-run && mkdir -p build/dry-run
+  rsync -a --exclude '*.zip' --exclude '*.delta' --exclude 'old_updates' --exclude '.spacefast/state.json' site/ $SITE/
+fi
+
+# Only this release's zip goes in releases/: publishing replaces the whole Space.
+ZIP=$SITE/releases/Dispatch-$VERSION.zip
+rm -rf $SITE/releases/*.zip(N) $SITE/releases/*.delta(N) $SITE/releases/old_updates
 cp "$ZIP_IN" "$ZIP"
 
 # Sign the zip, and check the signature before it goes in the appcast.
@@ -132,22 +144,23 @@ MIN_OS=$(plist LSMinimumSystemVersion $INFO)
   print '        </item>'
   print '    </channel>'
   print '</rss>'
-} > site/appcast.xml
-$TOOLS/sign_update --account dispatch site/appcast.xml
-$TOOLS/sign_update --account dispatch --verify site/appcast.xml || fail "The appcast's signature didn't verify."
+} > $SITE/appcast.xml
+$TOOLS/sign_update --account dispatch $SITE/appcast.xml
+$TOOLS/sign_update --account dispatch --verify $SITE/appcast.xml || fail "The appcast's signature didn't verify."
 
 # The demo's ⋯ menu shows the version; the cache-busting query is each file's content hash.
-sed -i '' -E "s#(const VERSION = )\"[^\"]*\"#\1\"$VERSION\"#" site/sim.js
-./bust-site.sh
+sed -i '' -E "s#(const VERSION = )\"[^\"]*\"#\1\"$VERSION\"#" $SITE/sim.js
+./bust-site.sh $SITE
 
 # The public release log, from every release's notes.
-node tools/release/log.mjs
+node tools/release/log.mjs $SITE
 
 # /download gets this zip.
-print -r -- "/download /releases/Dispatch-$VERSION.zip 302" > site/_redirects
+print -r -- "/download /releases/Dispatch-$VERSION.zip 302" > $SITE/_redirects
 
 if $DRY_RUN; then
-  print "Dry run: everything's ready in site/, nothing published. git diff shows what changed."
+  print "Dry run: nothing published, and site/ is unchanged. The release is staged in $SITE/:"
+  print "  diff -r site $SITE"
   exit 0
 fi
 (cd site && sf publish --space $SPACE_ID --yes --wait -m "Dispatch $VERSION")
