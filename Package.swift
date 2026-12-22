@@ -16,5 +16,11 @@ let package = Package(
             // build.sh copies Sparkle.framework into Contents/Frameworks.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        // `swift test`: decoding, reminder titles and error wording, against the app target itself.
+        .testTarget(
+            name: "DispatchAppTests",
+            dependencies: ["DispatchApp"],
+            path: "Tests/DispatchAppTests"
+        ),
     ]
 )
