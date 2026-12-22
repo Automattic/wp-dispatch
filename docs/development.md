@@ -18,7 +18,7 @@ Everything you need to build, run, change and check Dispatch on your own Mac.
    ```bash
    open ~/Applications/Dispatch.app
    ```
-5. Click the W in the menu bar, then **Connect** to sign in.
+5. Click the D in the menu bar, then **Connect WordPress.com** to sign in.
 
 There's no Xcode project. It's a SwiftPM executable (`Package.swift`) that `build.sh` wraps into an app bundle.
 

@@ -341,7 +341,7 @@ enum DemoRender {
         for scene in Demo.renderScenes {
             await stage(scene, c)
             let width = c.listWidth + (c.showDetail ? c.detailWidth + 1 : 0)
-            let height = c.store.isConnected ? height : 150 // the signed-out panel's height
+            let height = c.store.isConnected ? height : c.setupHeight // the signed-out panel fits its content
             let host = NSHostingView(rootView: AnyView(
                 RootView()
                     // Offscreen there's nothing behind the panel's blur, so stand in for it.
@@ -351,12 +351,17 @@ enum DemoRender {
             host.appearance = NSAppearance(named: Demo.renderAppearance)
             host.frame = NSRect(x: 0, y: 0, width: width, height: height)
             // Never on screen: far off to the side, and see-through.
-            let window = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
-                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            // The sign-in scene draws as key, as the real panel is, so Connect shows as the default button.
+            let window: NSWindow = scene == "signin"
+                ? Panel(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                : NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: width, height: height),
+                           styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.alphaValue = 0
             window.contentView = host
             window.orderFrontRegardless()
+            if scene == "signin" { window.makeKey() }
             Drift.frames = [:]
             try? await Task.sleep(for: .milliseconds(900)) // pictures load, comments arrive, springs settle
             host.layoutSubtreeIfNeeded()

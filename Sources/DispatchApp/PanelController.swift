@@ -186,6 +186,12 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             }
         }.store(in: &bag)
 
+        // An error line or the session-expired copy changes the signed-out panel's height.
+        store.$error.combineLatest(store.$sessionExpired).dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self, self.mode == .attached, !self.store.isConnected, self.panel.isVisible else { return }
+            self.animate(self.panel, to: self.attachedFrame(), duration: 0.2)
+        }.store(in: &bag)
+
         if section == .reader { Task { await reader.refresh() } }
 
         NotificationCenter.default.publisher(for: .openSite).sink { [weak self] note in
@@ -314,11 +320,18 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         let vis = screen.visibleFrame
         let connected = store.isConnected
         let w = width ?? (listWidth + (showDetail && connected ? detailWidth + 1 : 0))
-        let h = connected ? min(max(panelHeight, 320), vis.height - 16) : 150
+        let h = connected ? min(max(panelHeight, 320), vis.height - 16) : setupHeight
 
         let listX = min(icon.midX - listWidth / 2, vis.maxX - 8 - listWidth)
         let x = max(listX + listWidth - w, vis.minX + 8)
         return NSRect(x: x, y: vis.maxY - 6 - h, width: w, height: h)
+    }
+
+    /// The signed-out panel is as tall as its content: no dead space under the Connect button.
+    var setupHeight: CGFloat {
+        let host = NSHostingView(rootView: SetupView().environmentObject(store).frame(width: listWidth))
+        host.appearance = panel.effectiveAppearance
+        return ceil(host.fittingSize.height)
     }
 
     func showPanel() {
