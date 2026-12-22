@@ -82,7 +82,7 @@ final class DemoAPI {
         let parts = route.split(separator: "/").map(String.init)
 
         switch route {
-        case "me": return json(["username": d.me.handle, "display_name": d.me.name])
+        case "me": return json(["ID": 1, "username": d.me.handle, "display_name": d.me.name])
         case "notifications/": return json(["notes": d.notes.map(note)])
         case "read/following": return json(["posts": d.feeds["blogs", default: []].compactMap(readerPost)])
         case "read/a8c": return json(["posts": d.feeds["p2s", default: []].compactMap(readerPost)])

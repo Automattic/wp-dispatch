@@ -69,7 +69,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     /// Called after each refresh. Banners only for what arrived since the last one we saw, so
     /// launching (or the first run) never replays the backlog. A burst becomes one summary banner.
-    func announce(_ notes: [Note]) {
+    func announce(_ notes: [Note], account: Int?) {
         guard !Demo.isOn, controller != nil, let newest = notes.compactMap(\.date).max() else { return }
         let key = "alertedThrough"
         defer { UserDefaults.standard.set(newest.timeIntervalSince1970, forKey: key) }
@@ -85,29 +85,62 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             deliver("summary-\(newest.timeIntervalSince1970)", content)
             return
         }
-        for note in fresh.reversed() { post(note) }
+        for note in fresh.reversed() { post(note, account: account) }
     }
 
-    private func post(_ note: Note) {
+    private func post(_ note: Note, account: Int?) {
         let content = UNMutableNotificationContent()
         content.title = [note.actor, note.action].compactMap { $0 }.joined(separator: " ")
         if let target = note.target { content.subtitle = target }
         if let excerpt = note.excerpt { content.body = excerpt }
         content.sound = .default
         content.threadIdentifier = note.meta?.ids?.post.map(String.init) ?? "dispatch"
-        // Where a reply goes travels with the banner, so replying works even once the notification
-        // has dropped out of the list (older than the latest 40, or the app just relaunched).
+        content.userInfo = Self.userInfo(for: note, account: account)
+        content.categoryIdentifier = Self.canReply(note, account: account) ? "note.reply" : "note"
+        deliver("note-\(note.id)", content)
+    }
+
+    /// Where a reply goes travels with the banner, so replying works even once the notification
+    /// has dropped out of the list (older than the latest 40, or the app just relaunched). So does
+    /// the account it was delivered to: see `belongs`.
+    nonisolated static func userInfo(for note: Note, account: Int?) -> [String: Any] {
         var info: [String: Any] = ["note": note.id]
+        if let account { info["account"] = account }
         if let ids = note.meta?.ids {
             info["site"] = ids.site
             info["post"] = ids.post
             info["comment"] = ids.comment
         }
-        content.userInfo = info
-        // Comments and mentions can be answered from the banner.
-        let canReply = note.meta?.ids?.post != nil && (note.kind == .comment || note.kind == .mention)
-        content.categoryIdentifier = canReply ? "note.reply" : "note"
-        deliver("note-\(note.id)", content)
+        return info
+    }
+
+    /// Comments and mentions can be answered from the banner, once we know whose banner it is.
+    nonisolated static func canReply(_ note: Note, account: Int?) -> Bool {
+        account != nil && note.meta?.ids?.post != nil && (note.kind == .comment || note.kind == .mention)
+    }
+
+    /// A banner outlives sign-out. Its actions run with whoever is signed in now, so they only run
+    /// when that's the account it was delivered to; anything else, or not knowing, is a no.
+    /// `delivered` is the banner's `account`, `current` the signed-in user's ID.
+    nonisolated static func belongs(_ delivered: Int?, to current: Int?) -> Bool {
+        guard let delivered, let current else { return false }
+        return delivered == current
+    }
+
+    /// The banners about one account's notifications, which sign-out clears. Reminders and the
+    /// session-expired banner stay.
+    nonisolated static func isAccountBanner(_ identifier: String) -> Bool {
+        ["note-", "summary-", "reply-failed-"].contains { identifier.hasPrefix($0) }
+    }
+
+    /// Sign-out: take down every banner about the old account's notifications.
+    func signedOut() {
+        guard !Demo.isOn, controller != nil else { return }
+        let center = center
+        Task {
+            let ids = await center.deliveredNotifications().map(\.request.identifier).filter(Self.isAccountBanner)
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
     private func deliver(_ id: String, _ content: UNMutableNotificationContent, at date: Date? = nil) {
@@ -120,12 +153,15 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     /// A reply typed into a banner has nowhere else to show an error, so say so in another banner,
     /// with the text, so it isn't lost. Clicking it opens the notification.
-    private func replyFailed(_ noteID: Int?, text: String, why: String) {
+    private func replyFailed(_ noteID: Int?, account: Int?, text: String, why: String) {
         let content = UNMutableNotificationContent()
         content.title = "Couldn’t send your reply"
         content.subtitle = why
         content.body = text
-        if let noteID { content.userInfo = ["note": noteID] }
+        var info: [String: Any] = [:]
+        if let noteID { info["note"] = noteID }
+        if let account { info["account"] = account }
+        content.userInfo = info
         content.categoryIdentifier = "note"
         deliver("reply-failed-\(noteID.map(String.init) ?? UUID().uuidString)", content)
     }
@@ -185,30 +221,40 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         let reminderID = info["reminder"] as? String
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        let account = info["account"] as? Int
         Task { @MainActor in
-            self.handle(action, note: noteID, target: target, reminder: reminderID, text: text)
+            self.handle(action, note: noteID, account: account, target: target, reminder: reminderID, text: text)
             done()
         }
     }
 
     private struct ReplyTarget: Sendable { var site: Int?; var post: Int?; var comment: Int? }
 
-    private func handle(_ action: String, note noteID: Int?, target: ReplyTarget, reminder reminderID: String?, text: String?) {
+    private func handle(_ action: String, note noteID: Int?, account: Int?, target: ReplyTarget,
+                        reminder reminderID: String?, text: String?) {
         guard let c = controller else { return }
-        let note = noteID.flatMap { id in c.store.notes.first { $0.id == id } }
+        // Notification banners act only for the account they were delivered to; a banner from
+        // another account (or from before banners said whose they were) just opens the panel.
+        let ours = Self.belongs(account, to: c.store.userID)
+        let note = ours ? noteID.flatMap { id in c.store.notes.first { $0.id == id } } : nil
         switch action {
         case "reply":
             guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            guard ours else {
+                replyFailed(noteID, account: account, text: text,
+                            why: "That notification was for a different WordPress.com account than the one signed in.")
+                return
+            }
             // The banner's own IDs first; banners from before they carried them fall back on the list.
             let ids = note?.meta?.ids
             guard let site = target.site ?? ids?.site, let post = target.post ?? ids?.post else {
-                replyFailed(noteID, text: text, why: "Dispatch couldn’t find that notification any more.")
+                replyFailed(noteID, account: account, text: text, why: "Dispatch couldn’t find that notification any more.")
                 return
             }
             if let note { c.store.markRead(note) }
             Task {
                 do { _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: target.comment ?? ids?.comment) }
-                catch { replyFailed(noteID, text: text, why: friendly(error)) }
+                catch { replyFailed(noteID, account: account, text: text, why: friendly(error)) }
             }
         case "read":
             if let note { c.store.markRead(note) }

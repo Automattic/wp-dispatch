@@ -45,25 +45,40 @@ enum AppData {
 /// Not the Keychain: ad-hoc signed rebuilds change the app's identity, which makes
 /// the Keychain re-prompt for a password on every launch.
 enum Credentials {
-    private static let file = AppData.directory.appendingPathComponent("credentials.json")
+    static let file = AppData.directory.appendingPathComponent("credentials.json")
 
-    private static func load() -> [String: String] {
+    private static func load(_ file: URL) -> [String: String] {
         guard let data = try? Data(contentsOf: file) else { return [:] }
         return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
     }
 
-    static func get(_ key: String) -> String? { load()[key] }
+    static func get(_ key: String) -> String? { load(file)[key] }
 
+    /// Saves a value; an empty or nil one is removed. If saving fails, the value is still in use for
+    /// this session, and a token that didn't save only means signing in again at the next launch.
     static func set(_ key: String, _ value: String?) {
-        var all = load()
-        all[key] = (value?.isEmpty ?? true) ? nil : value
-        // Saving: if it fails, the value is still in use for this session, and a token that didn't
-        // save only means signing in again at the next launch. Removing (sign out) must not fail
-        // quietly, or the next launch would sign back in: if the file can't be rewritten, it goes.
-        guard let data = try? JSONEncoder().encode(all), (try? data.write(to: file, options: .atomic)) != nil else {
-            if all[key] == nil { try? FileManager.default.removeItem(at: file) }
+        guard let value, !value.isEmpty else {
+            // Only leftovers and the optional expiry come here; sign-out uses `remove` and checks it.
+            try? remove([key])
             return
         }
+        var all = load(file)
+        all[key] = value
+        guard let data = try? JSONEncoder().encode(all), (try? data.write(to: file, options: .atomic)) != nil else { return }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+
+    /// Removes keys for good. Sign-out must not fail quietly, or the next launch would sign back in:
+    /// if the file can't be rewritten without them it is deleted, and if that fails too, this throws.
+    static func remove(_ keys: [String], from file: URL = file) throws {
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        var all = load(file)
+        for key in keys { all[key] = nil }
+        do {
+            try JSONEncoder().encode(all).write(to: file, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        } catch {
+            try FileManager.default.removeItem(at: file)
+        }
     }
 }

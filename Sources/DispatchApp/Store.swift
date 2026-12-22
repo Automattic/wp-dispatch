@@ -81,6 +81,9 @@ final class Store: ObservableObject {
     /// When the list last came back from WordPress.com, for the header's "3m".
     @Published private(set) var updatedAt: Date?
     @Published private(set) var token: String? = Demo.isOn ? "demo" : Credentials.get("token")
+    /// The signed-in WordPress.com user, from `me`. Banners carry it, so a banner from one account
+    /// can never act with another's token. Nil until `me` answers for the current token.
+    private(set) var userID: Int?
 
     /// True when a token we had stopped working (expired or revoked), so setup says "reconnect".
     @Published private(set) var sessionExpired = false
@@ -134,16 +137,32 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Signs out only once the saved token is gone from disk; otherwise it stays signed in and says so,
+    /// because the next launch would sign straight back in.
     func signOut() {
-        Credentials.set("token", nil)
-        Credentials.set("tokenExpires", nil)
+        do {
+            try Credentials.remove(["token", "tokenExpires"])
+        } catch {
+            self.error = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
+            return
+        }
+        endSession()
+    }
+
+    private func endSession() {
         token = nil
+        userID = nil
+        mentionTerms = []
         notes = []
         clearPages()
+        Alerts.shared.signedOut()
     }
 
     private func expireSession() {
-        signOut()
+        // The token is dead either way: if it can't be deleted, the next launch tries it, gets
+        // invalid_token and ends up here again.
+        try? Credentials.remove(["token", "tokenExpires"])
+        endSession()
         sessionExpired = true
         Alerts.shared.sessionExpired()
     }
@@ -151,29 +170,35 @@ final class Store: ObservableObject {
     // MARK: API
 
     func refresh() async {
-        guard token != nil else { return }
+        guard let asked = token else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             struct Response: Decodable { let notes: [Note] }
             let data = try await request("notifications/?number=40&fields=id,type,read,timestamp,icon,url,subject,body,meta")
+            // Signed out (or into another account) while it loaded: these belong to the old one.
+            guard token == asked else { return }
+            // Who these are for, before any banner goes out for them.
+            if userID == nil { await loadMe() }
+            guard token == asked else { return }
             notes = try JSONDecoder().decode(Response.self, from: data).notes
             // Built pages last until the next refresh, so edits and new replies show up and the
             // cache doesn't grow for the life of the app. An open page stays as it is.
             clearPages()
-            Alerts.shared.announce(notes)
+            Alerts.shared.announce(notes, account: userID)
             updatedAt = .now
             error = nil
-            if mentionTerms.isEmpty { await loadMe() }
         } catch {
             self.error = friendly(error)
         }
     }
 
     private func loadMe() async {
-        struct Me: Decodable { let username: String; let display_name: String }
-        guard let data = try? await request("me?fields=username,display_name"),
-              let me = try? JSONDecoder().decode(Me.self, from: data) else { return }
+        struct Me: Decodable { let ID: Int; let username: String; let display_name: String }
+        let asked = token
+        guard let data = try? await request("me?fields=ID,username,display_name"),
+              let me = try? JSONDecoder().decode(Me.self, from: data), token == asked else { return }
+        userID = me.ID
         var terms = ["@" + me.username, me.display_name]
         if let first = me.display_name.split(separator: " ").first, first.count > 2 { terms.append(String(first)) }
         mentionTerms = terms
