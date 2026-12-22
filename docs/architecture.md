@@ -79,12 +79,11 @@ The SwiftUI views are split by place: `RootView.swift`, `ListPane.swift` (sectio
 - The comments drawer has two states that morph into each other with `matchedGeometryEffect`:
   - Closed: a horizontal strip of avatars and chat bubbles. The mouse wheel scrolls it sideways.
   - Open: a threaded list.
-- `SetupView` is the screen shown before you connect.
+- `SetupView` is the screen shown before you connect: the app icon, one line on what you get, and Connect WordPress.com. The panel sizes itself to it (`PanelController.setupHeight`).
 
 **`Reader.swift`**
 - `ReaderPage.html(...)` renders posts and notes into one HTML template, with reading time and mention highlighting.
 - `HTMLView` is the `WKWebView` wrapper. It catches `wpn://site/<id>` links, which open a site's feed in the list, and sends every other link to the browser.
-- The W logo is rendered as a template image.
 
 ## Images
 
