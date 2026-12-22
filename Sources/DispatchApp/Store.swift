@@ -151,6 +151,9 @@ final class Store: ObservableObject {
             struct Response: Decodable { let notes: [Note] }
             let data = try await request("notifications/?number=40&fields=id,type,read,timestamp,icon,url,subject,body,meta")
             notes = try JSONDecoder().decode(Response.self, from: data).notes
+            // Built pages last until the next refresh, so edits and new replies show up and the
+            // cache doesn't grow for the life of the app. An open page stays as it is.
+            pages = [:]
             Alerts.shared.announce(notes)
             updatedAt = .now
             error = nil
