@@ -387,7 +387,7 @@ struct HTMLView: NSViewRepresentable {
 /// has no WordPress.com cookies, so they came back 403. `route` points the page's
 /// wordpress.com image URLs at this handler, which fetches them with the app's token.
 final class MediaLoader: NSObject, WKURLSchemeHandler {
-    static let scheme = "wpn-media"
+    nonisolated static let scheme = "wpn-media"
     private let store: Store
     private var live: Set<ObjectIdentifier> = []
 

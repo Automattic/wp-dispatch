@@ -253,14 +253,17 @@ final class Store: ObservableObject {
            let data = try? await request("sites/\(site)/comments/\(comment)?fields=content,date,URL,author,post,parent"),
            let c = try? JSONDecoder().decode(Comment.self, from: data) {
             let postID = ids?.post ?? c.post?.ID
-            let post = await postID.asyncMap { id in
-                (try? await request("sites/\(site)/posts/\(id)?fields=title,excerpt,content,date,URL,author"))
+            // Both are extras around the comment: if either fails, the page shows the comment without it.
+            var post: Post?
+            if let id = postID {
+                post = (try? await request("sites/\(site)/posts/\(id)?fields=title,excerpt,content,date,URL,author"))
                     .flatMap { try? JSONDecoder().decode(Post.self, from: $0) }
-            } ?? nil
-            let parent = await c.parentID.asyncMap { id in
-                (try? await request("sites/\(site)/comments/\(id)?fields=content,date,author"))
+            }
+            var parent: Comment?
+            if let id = c.parentID {
+                parent = (try? await request("sites/\(site)/comments/\(id)?fields=content,date,author"))
                     .flatMap { try? JSONDecoder().decode(Comment.self, from: $0) }
-            } ?? nil
+            }
             let speaker = { (x: Comment) in
                 ReaderPage.Speaker(name: x.author?.name, avatar: x.author?.avatar_URL, date: x.date, html: x.content ?? "")
             }
@@ -324,13 +327,6 @@ final class Store: ObservableObject {
 struct APIError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
-}
-
-private extension Optional {
-    func asyncMap<T>(_ transform: (Wrapped) async -> T) async -> T? {
-        guard let self else { return nil }
-        return await transform(self)
-    }
 }
 
 /// An error as a person would put it, for the list's error banner.

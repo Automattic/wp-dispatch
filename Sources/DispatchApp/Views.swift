@@ -1893,7 +1893,7 @@ struct LikeStar: View {
 private struct LikeSparks: View {
     let trigger: Int
     let radius: CGFloat
-    private static let colors: [Color] = [.like, .orange, .yellow, .pink, .like, .orange, .mint, .yellow]
+    nonisolated private static let colors: [Color] = [.like, .orange, .yellow, .pink, .like, .orange, .mint, .yellow]
 
     var body: some View {
         // `t` runs 0→1 on each like and rests at 1, where everything is invisible.

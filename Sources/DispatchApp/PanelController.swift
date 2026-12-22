@@ -195,10 +195,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             // Not `self?.handleKey(event) ?? event`: a handled key returns nil, and `??`
             // would turn that back into the event, which then beeps as unhandled.
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.handleKey(event)
+            // Answers handled or not rather than the event: NSEvent isn't Sendable, so it can't
+            // be handed back out of the main actor. `handleKey` only ever returns `e` or nil.
+            let handled = MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.handleKey(event) == nil
             }
+            return handled ? nil : event
         }
     }
 

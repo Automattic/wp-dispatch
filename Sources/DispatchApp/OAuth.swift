@@ -13,7 +13,7 @@ final class OAuth {
     /// Shaun's WordPress.com app (developer.wordpress.com/apps). Client IDs aren't secret and the
     /// implicit grant needs nothing else, so it ships in the app. Swap for an Automattic-owned app
     /// before wide distribution.
-    static let clientID = "151672"
+    nonisolated static let clientID = "151672"
     /// The app's registered redirect URL. WordPress.com accepts any redirect that starts with it
     /// on the same host, so each sign-in can use whatever free port macOS hands out.
     static let registeredRedirect = "http://localhost"
@@ -37,12 +37,11 @@ final class OAuth {
         self.listener = listener
 
         return try await withCheckedThrowingContinuation { cont in
-            var finished = false
-            func finish(_ result: Result<Token, Error>) {
-                guard !finished else { return }
-                finished = true
-                listener.cancel()
-                cont.resume(with: result)
+            let attempt = Attempt(listener: listener, cont: cont)
+            // The listener and its connections run on the main queue, so their handlers are on the
+            // main actor already; `assumeIsolated` says so to the compiler (and traps if it's wrong).
+            @Sendable func finish(_ result: Result<Token, Error>) {
+                MainActor.assumeIsolated { attempt.finish(result) }
             }
             abandon = { finish(.failure(OAuthError.denied("Sign-in was restarted."))) }
             // Don't leave a listener open for good if the browser tab is abandoned.
@@ -111,8 +110,28 @@ final class OAuth {
         }
     }
 
+    /// One sign-in attempt: finishes once, however many ways it's told to (token, error, timeout,
+    /// restart). A main-actor class, so the network handlers can share it safely.
+    @MainActor private final class Attempt {
+        private let listener: NWListener
+        private let cont: CheckedContinuation<Token, Error>
+        private var finished = false
+
+        init(listener: NWListener, cont: CheckedContinuation<Token, Error>) {
+            self.listener = listener
+            self.cont = cont
+        }
+
+        func finish(_ result: Result<Token, Error>) {
+            guard !finished else { return }
+            finished = true
+            listener.cancel()
+            cont.resume(with: result)
+        }
+    }
+
     /// Reads `#access_token=…` and hands it to the app's listener as a query string.
-    private static let bridge = """
+    nonisolated private static let bridge = """
         <h2>Connecting…</h2>
         <script>
           const p = new URLSearchParams(location.hash.slice(1));
@@ -122,7 +141,7 @@ final class OAuth {
         """
 
     /// Escaped: `detail` can be text from the request, which anything on this Mac could send.
-    private static func message(_ title: String, _ detail: String) -> String {
+    nonisolated private static func message(_ title: String, _ detail: String) -> String {
         "<h2>\(ReaderPage.escape(title))</h2><p>\(ReaderPage.escape(detail))</p>"
     }
 

@@ -13,7 +13,7 @@ final class ImagePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDele
     private var showing = 0
 
     nonisolated private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dispatch-images", isDirectory: true)
-    private static let largest = 50_000_000
+    nonisolated private static let largest = 50_000_000
 
     /// Private P2 images shouldn't outlive the session.
     nonisolated static func clearDownloads() { try? FileManager.default.removeItem(at: folder) }
