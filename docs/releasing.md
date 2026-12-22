@@ -13,10 +13,24 @@ Dispatch ships as a zip on its website and updates itself with [Sparkle](https:/
 | Release zips and deltas | `site/releases/`. They're gitignored and published with the site. The appcast keeps 5 versions. |
 | Update signing key | EdDSA private key in the login Keychain, under the account `dispatch`. The public key is `SUPublicEDKey` in `Info.plist`. |
 | Sparkle tools | `.build/artifacts/sparkle/Sparkle/bin/` (`generate_keys`, `generate_appcast`, `sign_update`), available after the first build. |
+| Signed builds | Buildkite, on [`Automattic/wp-dispatch`](https://github.com/Automattic/wp-dispatch): `.buildkite/pipeline.yml` and the fastlane lanes in `fastlane/Fastfile`. See below. |
+
+## Signed builds on Buildkite
+
+Every Buildkite build of `Automattic/wp-dispatch` stops at an input step, "Build a signed and notarized artifact?". Unblock it and a `mac` agent runs `.buildkite/commands/build-sign-notarize.sh`:
+
+1. fetches Automattic's Developer ID Application certificate with fastlane match (`bundle exec fastlane configure_code_signing`, read-only),
+2. builds with `SIGN_IDENTITY="Developer ID Application: Automattic, Inc. (PZYM8XX95Q)" ./build.sh`, so the hardened runtime is on,
+3. notarizes and staples the app (`fastlane notarize_app`), checking the signature before and after,
+4. uploads `dist/Dispatch.zip` as a build artifact, linked from the build's annotation, and sets the commit's "Build, Sign & Notarize" status.
+
+That's all it does: no version bump, no Sparkle signature, no appcast, no publish. The certificate and the App Store Connect key are CI secrets that Apps Infra (Gio Lodi) looks after; they aren't on anyone's Mac.
+
+`release.sh` doesn't use this build yet: it still builds ad-hoc on the Mac it runs on (below). Joining the two, so a release ships the notarized zip, is still to do.
 
 ## Downloads are paused
 
-Until Dispatch is signed with a Developer ID (requested from Apps Infra, AINFRA), the site offers no download: the home page shows a notice instead of the button, the nav and the release log have no Download link, the Installing steps are gone, and `/download` redirects to the notice. Installed copies still update through Sparkle, so the appcast and the release zips stay published. Hold off on releases until the build is signed; `release.sh` would point `/download` back at the new zip. To bring downloads back, undo the "Pause downloads" commit.
+Until a release ships a Developer ID build (Buildkite makes them, but `release.sh` doesn't use them yet), the site offers no download: the home page shows a notice instead of the button, the nav and the release log have no Download link, the Installing steps are gone, and `/download` redirects to the notice. Installed copies still update through Sparkle, so the appcast and the release zips stay published. Hold off on releases until the build is signed; `release.sh` would point `/download` back at the new zip. To bring downloads back, undo the "Pause downloads" commit.
 
 ## Ship an update
 
@@ -160,10 +174,6 @@ Never put real notifications, P2 content or anything internal to Automattic on t
 
 ## Not done yet
 
-- **Developer ID signing and notarization.** Builds are ad-hoc signed, so a first install from the website shows macOS's "can't verify" warning, and the user has to click System Settings → Privacy & Security → **Open Anyway**. Sparkle updates after that don't hit the warning. To fix it:
-  1. Get a Developer ID Application certificate.
-  2. Build with `SIGN_IDENTITY="Developer ID Application: …" ./build.sh`.
-  3. Add `xcrun notarytool submit … --wait` and `xcrun stapler staple` to `release.sh`, between building and zipping.
-  4. Remove the "Open Anyway" step from the site.
+- **Ship the signed build.** Buildkite makes a signed, notarized `Dispatch.zip` (above), but `release.sh` builds ad-hoc, so a release made today would still show macOS's "can't verify" warning on a first install. Either `release.sh` takes the Buildkite zip and does the Sparkle steps on it, or CI does the Sparkle steps too, which means deciding whether the EdDSA key becomes a CI secret. Then bring downloads back and remove the "Open Anyway" step from the site.
 - **Test an update across the bundle ID change.** The bundle ID moved from `com.shaunandrews.dispatch` to `com.automattic.dispatch` after 0.6.0. `AppData.migrateFromOldName()` carries the settings over, but Open at Login and notification permission belong to the old ID and have to be turned on again. Before shipping 0.7.0, update a 0.6.0 install with `--no-publish` builds (see "Testing an update") to make sure Sparkle installs it.
 - **Automattic-owned OAuth client.** The app signs in with Shaun's WordPress.com app, 151672. See [auth.md](auth.md).
