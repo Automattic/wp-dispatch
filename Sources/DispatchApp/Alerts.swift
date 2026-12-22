@@ -95,7 +95,15 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
         if let excerpt = note.excerpt { content.body = excerpt }
         content.sound = .default
         content.threadIdentifier = note.meta?.ids?.post.map(String.init) ?? "dispatch"
-        content.userInfo = ["note": note.id]
+        // Where a reply goes travels with the banner, so replying works even once the notification
+        // has dropped out of the list (older than the latest 40, or the app just relaunched).
+        var info: [String: Any] = ["note": note.id]
+        if let ids = note.meta?.ids {
+            info["site"] = ids.site
+            info["post"] = ids.post
+            info["comment"] = ids.comment
+        }
+        content.userInfo = info
         // Comments and mentions can be answered from the banner.
         let canReply = note.meta?.ids?.post != nil && (note.kind == .comment || note.kind == .mention)
         content.categoryIdentifier = canReply ? "note.reply" : "note"
@@ -112,14 +120,14 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     /// A reply typed into a banner has nowhere else to show an error, so say so in another banner,
     /// with the text, so it isn't lost. Clicking it opens the notification.
-    private func replyFailed(_ note: Note, text: String, error: Error) {
+    private func replyFailed(_ noteID: Int?, text: String, why: String) {
         let content = UNMutableNotificationContent()
         content.title = "Couldn’t send your reply"
-        content.subtitle = friendly(error)
+        content.subtitle = why
         content.body = text
-        content.userInfo = ["note": note.id]
+        if let noteID { content.userInfo = ["note": noteID] }
         content.categoryIdentifier = "note"
-        deliver("reply-failed-\(note.id)", content)
+        deliver("reply-failed-\(noteID.map(String.init) ?? UUID().uuidString)", content)
     }
 
     // MARK: Sign-in
@@ -173,26 +181,34 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let noteID = info["note"] as? Int
+        let target = ReplyTarget(site: info["site"] as? Int, post: info["post"] as? Int, comment: info["comment"] as? Int)
         let reminderID = info["reminder"] as? String
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
-            self.handle(action, note: noteID, reminder: reminderID, text: text)
+            self.handle(action, note: noteID, target: target, reminder: reminderID, text: text)
             done()
         }
     }
 
-    private func handle(_ action: String, note noteID: Int?, reminder reminderID: String?, text: String?) {
+    private struct ReplyTarget: Sendable { var site: Int?; var post: Int?; var comment: Int? }
+
+    private func handle(_ action: String, note noteID: Int?, target: ReplyTarget, reminder reminderID: String?, text: String?) {
         guard let c = controller else { return }
         let note = noteID.flatMap { id in c.store.notes.first { $0.id == id } }
         switch action {
         case "reply":
-            guard let note, let site = note.meta?.ids?.site, let post = note.meta?.ids?.post,
-                  let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
-            c.store.markRead(note)
+            guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            // The banner's own IDs first; banners from before they carried them fall back on the list.
+            let ids = note?.meta?.ids
+            guard let site = target.site ?? ids?.site, let post = target.post ?? ids?.post else {
+                replyFailed(noteID, text: text, why: "Dispatch couldn’t find that notification any more.")
+                return
+            }
+            if let note { c.store.markRead(note) }
             Task {
-                do { _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: note.meta?.ids?.comment) }
-                catch { replyFailed(note, text: text, error: error) }
+                do { _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: target.comment ?? ids?.comment) }
+                catch { replyFailed(noteID, text: text, why: friendly(error)) }
             }
         case "read":
             if let note { c.store.markRead(note) }
