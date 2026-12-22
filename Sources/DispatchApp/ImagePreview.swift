@@ -72,6 +72,7 @@ final class ImagePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDele
         let base = url.lastPathComponent.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }
         let name = base.isEmpty || base.hasPrefix(".") ? "image" : base
         let dir = Self.folder.appendingPathComponent("\(abs(address.hashValue))", isDirectory: true)
+        // A failed write below returns nil: that image is left out of Quick Look, the rest still show.
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(name)
         guard (try? data.write(to: file)) != nil else { return nil }

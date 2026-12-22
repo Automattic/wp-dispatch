@@ -616,6 +616,7 @@ final class ReaderStore: ObservableObject {
     private func send(_ action: String, _ key: SaveKey) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: key.body)
         let data = try await store.request("read/saved/\(action)", version: "wpcom/v2", method: "POST", body: body)
+        // The request succeeded; the body only says where it was stored, which is optional.
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
@@ -722,6 +723,8 @@ final class ReaderStore: ObservableObject {
         return (try? JSONDecoder().decode(File.self, from: data)) ?? File()
     }
 
+    /// Saved posts live on WordPress.com and `syncSaves` reloads them; this file is the offline
+    /// copy. A failed write costs only that copy until the next save, so it's dropped.
     private func persist() {
         guard let data = try? JSONEncoder().encode(File(saved: saved, keys: savedKeys.map { Array($0) }, uploaded: savesUploaded)) else { return }
         try? data.write(to: Self.fileURL, options: .atomic)

@@ -6,6 +6,8 @@ enum AppData {
         if Demo.isOn { return Demo.directory }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Dispatch", isDirectory: true)
+        // Fails only when it already exists, or the disk refuses; then each file's own write fails
+        // and is handled there.
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         return dir
@@ -20,6 +22,7 @@ enum AppData {
         let old = support.appendingPathComponent("WPNotifications", isDirectory: true)
         let new = support.appendingPathComponent("Dispatch", isDirectory: true)
         if fm.fileExists(atPath: old.path), !fm.fileExists(atPath: new.path) {
+            // If it can't move, the app starts fresh: signed out, nothing lost from the old folder.
             try? fm.moveItem(at: old, to: new)
         }
         let defaults = UserDefaults.standard
@@ -55,6 +58,8 @@ enum Credentials {
         var all = load()
         all[key] = (value?.isEmpty ?? true) ? nil : value
         guard let data = try? JSONEncoder().encode(all) else { return }
+        // Safe to drop: the value is already in use for this session. A token that didn't save
+        // only means signing in again at the next launch, which the sign-in screen asks for.
         try? data.write(to: file, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }

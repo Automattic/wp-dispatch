@@ -75,6 +75,8 @@ final class Reminders: ObservableObject {
 
     private func save() {
         guard !Demo.isOn, let data = try? JSONEncoder().encode(all) else { return }
+        // Safe to drop: the reminder is already scheduled with macOS and fires either way. The file
+        // only fills the Later list after a relaunch.
         try? data.write(to: Self.file, options: .atomic)
     }
 
