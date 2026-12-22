@@ -61,7 +61,7 @@ kill <pid>; open ~/Applications/Dispatch.app
 | `~/Library/Application Support/Dispatch/reader.json` | A cache of your saved posts (they live on WordPress.com). |
 | `defaults read com.automattic.dispatch` | Panel height, window frame, last section, the Unread filter, Sparkle's state (`SU*`). |
 
-To sign out completely, use ⋯ → **Sign Out**, or delete `credentials.json`. If Dispatch can't remove the token from disk, it stays signed in and says so in the list's banner. Never print the token in logs or chat.
+To sign out completely, use ⋯ → **Sign Out**, or delete `credentials.json`. If Dispatch can't remove the token from disk, it stays signed in and says so above the list on every tab; Try Again retries the sign-out. Never print the token in logs or chat.
 
 ## Checking your change
 

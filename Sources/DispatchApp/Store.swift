@@ -84,6 +84,8 @@ final class Store: ObservableObject {
     /// The signed-in WordPress.com user, from `me`. Banners carry it, so a banner from one account
     /// can never act with another's token. Nil until `me` answers for the current token.
     private(set) var userID: Int?
+    /// Why the last Sign Out didn't happen. Its own state, shown on every tab, so a refresh can't clear it.
+    @Published private(set) var signOutError: String?
 
     /// True when a token we had stopped working (expired or revoked), so setup says "reconnect".
     @Published private(set) var sessionExpired = false
@@ -143,13 +145,14 @@ final class Store: ObservableObject {
         do {
             try Credentials.remove(["token", "tokenExpires"])
         } catch {
-            self.error = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
+            signOutError = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
             return
         }
         endSession()
     }
 
     private func endSession() {
+        signOutError = nil
         token = nil
         userID = nil
         mentionTerms = []
@@ -351,7 +354,8 @@ final class Store: ObservableObject {
         let base = version.hasPrefix("wpcom/") ? version : "rest/\(version)"
         var req = URLRequest(url: URL(string: "https://public-api.wordpress.com/\(base)/\(path)")!)
         req.httpMethod = method
-        req.setValue("Bearer \(token ?? "")", forHTTPHeaderField: "Authorization")
+        let sent = token
+        req.setValue("Bearer \(sent ?? "")", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -362,7 +366,7 @@ final class Store: ObservableObject {
         if let http = response as? HTTPURLResponse, [400, 401].contains(http.statusCode),
            let err = try? JSONDecoder().decode([String: String].self, from: data)["error"],
            err == "invalid_token" || http.statusCode == 401 {
-            expireSession()
+            if Self.failureEndsSession(sent: sent, current: token) { expireSession() }
             throw OAuthError.denied("Your WordPress.com session expired.")
         }
         // Reads fall back on empty results; writes need to say what went wrong.
@@ -371,6 +375,14 @@ final class Store: ObservableObject {
             throw APIError(message: err?["message"] ?? "WordPress.com returned an error (\(http.statusCode)).")
         }
         return data
+    }
+}
+
+extension Store {
+    /// Only if it's still the token that failed: a slow answer for an account that has since
+    /// signed out must not sign out the one that replaced it.
+    nonisolated static func failureEndsSession(sent: String?, current: String?) -> Bool {
+        sent != nil && sent == current
     }
 }
 

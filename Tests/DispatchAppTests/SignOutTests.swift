@@ -34,6 +34,16 @@ final class BannerAccountTests: XCTestCase {
     }
 }
 
+/// A late invalid_token for an account that's gone must not sign out the one that replaced it.
+final class SessionExpiryTests: XCTestCase {
+    func testOnlyTheCurrentTokenFailingEndsTheSession() {
+        XCTAssertTrue(Store.failureEndsSession(sent: "a", current: "a"))
+        XCTAssertFalse(Store.failureEndsSession(sent: "a", current: "b"), "switched accounts while it was in flight")
+        XCTAssertFalse(Store.failureEndsSession(sent: "a", current: nil), "already signed out")
+        XCTAssertFalse(Store.failureEndsSession(sent: nil, current: nil))
+    }
+}
+
 /// Sign-out removes the saved token from disk, or says it couldn't.
 final class CredentialRemovalTests: XCTestCase {
     private var dir: URL!
@@ -64,6 +74,15 @@ final class CredentialRemovalTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
         XCTAssertThrowsError(try Credentials.remove(["token", "tokenExpires"], from: file))
         XCTAssertEqual(try saved()["token"], "abc", "the token is still on disk, so sign-out must not report success")
+    }
+
+    func testAFolderItCantLookInIsNotSignedOut() throws {
+        // fileExists says no here, but the token is still there.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertThrowsError(try Credentials.remove(["token", "tokenExpires"], from: file))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        XCTAssertEqual(try saved()["token"], "abc")
     }
 
     func testNoFileIsAlreadySignedOut() throws {

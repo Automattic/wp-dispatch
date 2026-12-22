@@ -66,6 +66,9 @@ struct ListPane: View {
 
             Divider().opacity(0.6)
 
+            if let error = store.signOutError {
+                ErrorBanner(message: error) { store.signOut() }
+            }
             switch c.section {
             case .notifications: NotificationList()
             case .reader: PostList()

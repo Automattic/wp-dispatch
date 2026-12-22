@@ -71,7 +71,10 @@ enum Credentials {
     /// Removes keys for good. Sign-out must not fail quietly, or the next launch would sign back in:
     /// if the file can't be rewritten without them it is deleted, and if that fails too, this throws.
     static func remove(_ keys: [String], from file: URL = file) throws {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        // Only a file that is surely not there counts as removed; `fileExists` also says no when it
+        // can't look (a folder it may not read), and the token could still be on disk.
+        do { _ = try FileManager.default.attributesOfItem(atPath: file.path) }
+        catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile { return }
         var all = load(file)
         for key in keys { all[key] = nil }
         do {
