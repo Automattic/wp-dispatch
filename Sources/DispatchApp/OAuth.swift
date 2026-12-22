@@ -172,7 +172,7 @@ final class OAuth {
     private static func iconDataURL() -> String {
         let size = NSSize(width: 160, height: 160)
         let image = NSImage(size: size, flipped: false) { rect in
-            NSApp.applicationIconImage.draw(in: rect)
+            NSApplication.shared.applicationIconImage?.draw(in: rect) // `NSApp` is nil in tests
             return true
         }
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
