@@ -57,10 +57,13 @@ enum Credentials {
     static func set(_ key: String, _ value: String?) {
         var all = load()
         all[key] = (value?.isEmpty ?? true) ? nil : value
-        guard let data = try? JSONEncoder().encode(all) else { return }
-        // Safe to drop: the value is already in use for this session. A token that didn't save
-        // only means signing in again at the next launch, which the sign-in screen asks for.
-        try? data.write(to: file, options: .atomic)
+        // Saving: if it fails, the value is still in use for this session, and a token that didn't
+        // save only means signing in again at the next launch. Removing (sign out) must not fail
+        // quietly, or the next launch would sign back in: if the file can't be rewritten, it goes.
+        guard let data = try? JSONEncoder().encode(all), (try? data.write(to: file, options: .atomic)) != nil else {
+            if all[key] == nil { try? FileManager.default.removeItem(at: file) }
+            return
+        }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 }
