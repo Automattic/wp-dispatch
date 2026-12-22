@@ -87,5 +87,5 @@ To sign out completely, use ⋯ → **Sign Out**, or delete `credentials.json`. 
 ## Committing
 
 - Branch: `trunk`. The repo is [`Automattic/wp-dispatch`](https://github.com/Automattic/wp-dispatch), and Buildkite builds it. The older `shaunandrews/dispatch-for-wordpress-com` is where it started; older clones may still have it as `origin`.
-- Never commit `build/`, `.build/`, release zips or deltas, or `site/.spacefast/state.json`. All of these are in `.gitignore`.
+- Never commit `build/`, `.build/`, release zips, or `site/.spacefast/state.json`. All of these are in `.gitignore`.
 - Screenshots for PRs or issues don't belong in the repo: upload those through GitHub.

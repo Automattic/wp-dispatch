@@ -12,10 +12,14 @@ const releases = [...appcast.matchAll(/<item>[\s\S]*?<\/item>/g)].map(([item]) =
   date: new Date(item.match(/<pubDate>([^<]+)/)?.[1]),
 })).filter((r) => r.version);
 
-// The appcast keeps only the newest few; older releases still have their notes.
+// The appcast has only the newest release; older ones keep the date the log already shows.
+const logFile = path.join(site, "releases", "index.html");
+const oldLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
+const shown = Object.fromEntries([...oldLog.matchAll(/<article id="v([^"]+)">\s*<h2>[^<]*<\/h2>\s*(<time [^>]*>[^<]*<\/time>)?/g)]
+  .map(([, v, time]) => [v, time ?? ""]));
 for (const file of fs.readdirSync(path.join(site, "releases"))) {
   const version = file.match(/^Dispatch-(\d+\.\d+\.\d+)\.html$/)?.[1];
-  if (version && !releases.some((r) => r.version === version)) releases.push({ version, date: null });
+  if (version && !releases.some((r) => r.version === version)) releases.push({ version, date: null, time: shown[version] ?? "" });
 }
 const parts = (v) => v.split(".").map(Number);
 releases.sort((a, b) => { const x = parts(a.version), y = parts(b.version); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
@@ -76,7 +80,7 @@ const html = `<!doctype html>
   <p class="lede">Every release of Dispatch, newest first. Dispatch updates itself, so you'll get these on your Mac within a day. (For now, Dispatch is only for Automatticians.)</p>
 ${releases.map((r) => `  <article id="v${r.version}">
     <h2>Dispatch ${r.version}</h2>
-    ${r.date ? `<time datetime="${r.date.toISOString().slice(0, 10)}">${day(r.date)}</time>` : ""}
+    ${r.date ? `<time datetime="${r.date.toLocaleDateString("en-CA")}">${day(r.date)}</time>` : r.time ?? ""}
     ${notes(r.version)}
   </article>`).join("\n")}
 </main>

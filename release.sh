@@ -1,90 +1,154 @@
 #!/bin/zsh
-# Cuts a release: ./release.sh 0.2.0 [--no-publish]
+# Ships a notarized Dispatch build from Buildkite as a Sparkle update. Two steps:
 #
-# 0. Checks that the website demo still matches the app (tools/drift/check.sh). Stops if not.
-# 1. Checks the Sparkle signing key and fetches the previous release zip if it's missing.
-# 2. Sets the version in Info.plist (marketing version + next build number).
-# 3. Builds and zips Dispatch.app into site/releases/.
-# 4. Regenerates site/appcast.xml, signing each zip with the EdDSA key in the
-#    login Keychain (account "dispatch", made by Sparkle's generate_keys).
-# 5. Points /download at the new zip and publishes site/ to the Dispatch Space.
+#   ./release.sh --bump 0.7.0
+#       Sets the version in Info.plist (CFBundleShortVersionString, and CFBundleVersion + 1).
+#       Commit it and push it before the Buildkite run: Buildkite builds the app from the repo,
+#       so the version is baked into the zip it makes.
 #
-# Release notes are required: run tools/release/changes.sh to review what's changed since the
-# last release, then write site/releases/Dispatch-<version>.html. Sparkle shows them in the update
-# window, and they go on the public release log at /releases/.
+#   ./release.sh 0.7.0 ~/Downloads/Dispatch.zip [--dry-run]
+#       Takes the Buildkite zip (dist/Dispatch.zip from the build's annotation) and:
+#       1. checks the release notes (site/releases/Dispatch-<version>.html) and the website demo,
+#       2. checks the app in the zip: Dispatch, this version, Developer ID signed and stapled,
+#       3. EdDSA-signs the zip with the Sparkle key in the login Keychain (account "dispatch"),
+#       4. writes site/appcast.xml with this one release (no deltas, no older versions),
+#       5. puts the zip in site/releases/ and points /download at it,
+#       6. publishes site/ to the Dispatch Space. --dry-run does everything except this step.
+#
+# It never changes the site's copy or who can download: only the files listed above.
 # Full runbook: docs/releasing.md
 set -e
-cd "$(dirname "$0")"
-VERSION=$1
-[[ -z "$VERSION" ]] && { echo "usage: ./release.sh <version> [--no-publish], e.g. 0.2.0"; exit 1; }
+cd "${0:A:h}"
 SITE_URL=https://dispatchapp.space.fast
 SPACE_ID=spc_6f81e0c2ca994ef597cc94eb55f421d5 # the "dispatchapp" Space, as in site/.spacefast/space.json
+TEAM_ID=PZYM8XX95Q
+IDENTITY="Developer ID Application: Automattic, Inc. ($TEAM_ID)"
+BUNDLE_ID=com.automattic.dispatch
 TOOLS=.build/artifacts/sparkle/Sparkle/bin
 PLIST=Info.plist
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$2"; }
+fail() { print -- "$1" >&2; exit 1; }
+usage="usage: ./release.sh --bump <version>   then   ./release.sh <version> <path/to/Dispatch.zip> [--dry-run]"
+
+# Step 1: the version bump, committed before Buildkite builds.
+if [[ "$1" == "--bump" ]]; then
+  VERSION=$2
+  [[ "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || fail "$usage"
+  BUILD=$(( $(plist CFBundleVersion $PLIST) + 1 ))
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" $PLIST
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" $PLIST
+  print "Info.plist is now Dispatch $VERSION ($BUILD). Next:"
+  print "  1. git commit -m \"Bump to $VERSION\" Info.plist, and push it to Automattic/wp-dispatch (the public remote)."
+  print "  2. On Buildkite, build that commit, unblock \"Build a signed and notarized artifact?\" and download dist/Dispatch.zip."
+  print "  3. ./release.sh $VERSION <path/to/Dispatch.zip> --dry-run, then without --dry-run."
+  exit 0
+fi
+
+# Step 2: the release.
+VERSION=$1
+ZIP_IN=$2
+DRY_RUN=false
+[[ "$3" == "--dry-run" ]] && DRY_RUN=true
+[[ "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' && -f "$ZIP_IN" && ( -z "$3" || $DRY_RUN == true ) ]] || fail "$usage"
+# Only for testing this script with a build that isn't notarized; never for a real release.
+ALLOW_UNSIGNED=false
+if [[ -n "$RELEASE_ALLOW_UNSIGNED" ]]; then
+  $DRY_RUN || fail "RELEASE_ALLOW_UNSIGNED only works with --dry-run."
+  ALLOW_UNSIGNED=true
+fi
+
+BUILD=$(plist CFBundleVersion $PLIST)
+[[ "$(plist CFBundleShortVersionString $PLIST)" == "$VERSION" ]] ||
+  fail "Info.plist isn't at $VERSION yet. Run ./release.sh --bump $VERSION, commit and push it, then build it on Buildkite."
 
 # Every release gets notes. Without them, show what's changed and stop.
 NOTES=site/releases/Dispatch-$VERSION.html
 if [[ ! -f $NOTES ]]; then
   ./tools/release/changes.sh
-  echo "\nNo release notes yet. Review the changes above, write $NOTES"
-  echo "(like the others: <h2>Dispatch $VERSION</h2><ul><li><strong>What's better.</strong> Why it matters.</li></ul>), then release again."
-  exit 1
+  fail "\nNo release notes yet. Review the changes above, write $NOTES
+(like the others: <h2>Dispatch $VERSION</h2><ul><li><strong>What's better.</strong> Why it matters.</li></ul>), then release again."
 fi
 
 # The website shows a working copy of the app. Don't ship if the two have drifted apart.
-if ! ./tools/drift/check.sh; then
-  echo "\nThe website demo no longer matches the app. Fix site/sim.js or site/sim.css (see build/drift/report.html), then release again."
-  exit 1
+./tools/drift/check.sh ||
+  fail "\nThe website demo no longer matches the app. Fix site/sim.js or site/sim.css (see build/drift/report.html), then release again."
+
+# Sparkle's tools come with the SwiftPM package. The private key has to match Info.plist's public key.
+[[ -x $TOOLS/sign_update ]] || swift package resolve
+KEY=$(plist SUPublicEDKey $PLIST)
+[[ "$($TOOLS/generate_keys --account dispatch -p 2>/dev/null)" == "$KEY" ]] ||
+  fail "The Sparkle signing key isn't in this Mac's Keychain (account \"dispatch\"). See docs/releasing.md."
+
+# The app in the zip: the right app, the right version, signed by Automattic and notarized.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+ditto -x -k "$ZIP_IN" "$WORK"
+APP=$WORK/Dispatch.app
+[[ -d $APP ]] || fail "$ZIP_IN doesn't have Dispatch.app at its top level."
+INFO=$APP/Contents/Info.plist
+[[ "$(plist CFBundleIdentifier $INFO)" == "$BUNDLE_ID" ]] || fail "The app in the zip isn't $BUNDLE_ID."
+[[ "$(plist CFBundleShortVersionString $INFO)" == "$VERSION" && "$(plist CFBundleVersion $INFO)" == "$BUILD" ]] ||
+  fail "The zip is Dispatch $(plist CFBundleShortVersionString $INFO) ($(plist CFBundleVersion $INFO)), not $VERSION ($BUILD). Build the commit with the version bump on Buildkite."
+[[ "$(plist SUPublicEDKey $INFO)" == "$KEY" ]] || fail "The app in the zip has a different SUPublicEDKey from Info.plist."
+signed() {
+  codesign --verify --deep --strict "$APP" 2>&1 || return 1
+  codesign -dvv "$APP" 2>&1 | grep -qxF "Authority=$IDENTITY" || { print "not signed with $IDENTITY"; return 1; }
+  codesign -dvv "$APP" 2>&1 | grep -q '^Timestamp=' || { print "no secure timestamp"; return 1; }
+  xcrun stapler validate "$APP" >/dev/null 2>&1 || { print "no notarization ticket stapled"; return 1; }
+  spctl --assess --type execute "$APP" 2>&1 || return 1
+}
+if ! PROBLEM=$(signed); then
+  $ALLOW_UNSIGNED || fail "The app in $ZIP_IN isn't a notarized Developer ID build: $PROBLEM"
+  print "Warning: the app isn't a notarized Developer ID build ($PROBLEM). Going on because RELEASE_ALLOW_UNSIGNED is set."
 fi
+print "Dispatch $VERSION ($BUILD), from $ZIP_IN"
 
-# Sparkle's tools come with the SwiftPM package.
-[[ -x $TOOLS/generate_appcast ]] || swift package resolve
-
-# Without the private key, existing installs would reject the update. Stop early.
-EXPECTED_KEY=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" $PLIST)
-KEYCHAIN_KEY=$($TOOLS/generate_keys --account dispatch -p 2>/dev/null || true)
-if [[ "$KEYCHAIN_KEY" != "$EXPECTED_KEY" ]]; then
-  echo "The Sparkle signing key isn't in this Mac's Keychain (account \"dispatch\")."
-  echo "Import it first: $TOOLS/generate_keys --account dispatch -f <private-key-file>"
-  exit 1
-fi
-
-# The appcast is rebuilt from the zips in site/releases, and publishing replaces the whole
-# Space, so the current release has to be here too. Fresh clones don't have it.
-CURRENT=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" $PLIST)
-mkdir -p site/releases
-if [[ ! -f site/releases/Dispatch-$CURRENT.zip ]]; then
-  echo "Fetching Dispatch-$CURRENT.zip from the site"
-  curl -fsSL -o site/releases/Dispatch-$CURRENT.zip "$SITE_URL/releases/Dispatch-$CURRENT.zip"
-fi
-
-BUILD=$(( $(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" $PLIST) + 1 ))
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" $PLIST
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" $PLIST
-echo "Dispatch $VERSION ($BUILD)"
-
-./build.sh
+# Only this release's zip goes in site/releases: publishing replaces the whole Space.
 ZIP=site/releases/Dispatch-$VERSION.zip
-rm -f "$ZIP"
-ditto -c -k --sequesterRsrc --keepParent build/Dispatch.app "$ZIP"
+rm -rf site/releases/*.zip(N) site/releases/*.delta(N) site/releases/old_updates
+cp "$ZIP_IN" "$ZIP"
 
-$TOOLS/generate_appcast --account dispatch \
-  --download-url-prefix "$SITE_URL/releases/" \
-  --maximum-versions 5 \
-  -o site/appcast.xml site/releases
+# Sign the zip, and check the signature before it goes in the appcast.
+SIG=$($TOOLS/sign_update --account dispatch -p "$ZIP")
+$TOOLS/sign_update --account dispatch --verify "$ZIP" "$SIG" || fail "The zip's EdDSA signature didn't verify."
+LENGTH=$(stat -f %z "$ZIP")
+MIN_OS=$(plist LSMinimumSystemVersion $INFO)
 
-# Fresh copies of the demo for this release: its ⋯ menu shows the version, and the
-# cache-busting query is each file's content hash.
+# The appcast: this one release, its notes shown in Sparkle's update window. Then the feed itself
+# is signed too, so sign_update --verify can check the whole file.
+{
+  print '<?xml version="1.0" standalone="yes"?>'
+  print '<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">'
+  print '    <channel>'
+  print '        <title>Dispatch</title>'
+  print '        <item>'
+  print "            <title>$VERSION</title>"
+  print "            <pubDate>$(LC_ALL=C date '+%a, %d %b %Y %H:%M:%S %z')</pubDate>"
+  print "            <sparkle:version>$BUILD</sparkle:version>"
+  print "            <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>"
+  print "            <sparkle:minimumSystemVersion>$MIN_OS</sparkle:minimumSystemVersion>"
+  print -n '            <description><![CDATA['; cat $NOTES; print ']]></description>'
+  print "            <enclosure url=\"$SITE_URL/releases/Dispatch-$VERSION.zip\" length=\"$LENGTH\" type=\"application/octet-stream\" sparkle:edSignature=\"$SIG\"/>"
+  print '        </item>'
+  print '    </channel>'
+  print '</rss>'
+} > site/appcast.xml
+$TOOLS/sign_update --account dispatch site/appcast.xml
+$TOOLS/sign_update --account dispatch --verify site/appcast.xml || fail "The appcast's signature didn't verify."
+
+# The demo's ⋯ menu shows the version; the cache-busting query is each file's content hash.
 sed -i '' -E "s#(const VERSION = )\"[^\"]*\"#\1\"$VERSION\"#" site/sim.js
 ./bust-site.sh
 
 # The public release log, from every release's notes.
 node tools/release/log.mjs
 
-# The website's Download button always gets the newest zip.
+# /download gets this zip.
 print -r -- "/download /releases/Dispatch-$VERSION.zip 302" > site/_redirects
 
-if [[ "$2" != "--no-publish" ]]; then
-  (cd site && sf publish --space $SPACE_ID --yes --wait -m "Dispatch $VERSION")
+if $DRY_RUN; then
+  print "Dry run: everything's ready in site/, nothing published. git diff shows what changed."
+  exit 0
 fi
-echo "Released $VERSION. Commit Info.plist, site/appcast.xml, site/_redirects, site/index.html, site/sim.js, site/releases/*.html and the notes."
+(cd site && sf publish --space $SPACE_ID --yes --wait -m "Dispatch $VERSION")
+print "Released $VERSION. Commit what changed: git add site && git commit -m \"Release $VERSION\""

@@ -31,10 +31,10 @@ Requires macOS 14+ and Swift 5.10+ (Xcode or the Command Line Tools).
 open ~/Applications/Dispatch.app
 ```
 
-To ship an update to everyone who has it installed:
+To ship an update to everyone who has it installed, bump the version, build it signed on Buildkite, then release its zip (steps in [docs/releasing.md](docs/releasing.md)):
 
 ```bash
-./release.sh 0.2.0
+./release.sh 0.7.0 ~/Downloads/Dispatch.zip --dry-run
 ```
 
 ## Docs
@@ -53,7 +53,7 @@ To ship an update to everyone who has it installed:
 Package.swift          SwiftPM manifest: one executable target (DispatchApp) plus Sparkle
 Info.plist             Bundle info, version, Sparkle feed URL and public key
 build.sh               Builds, embeds and signs Dispatch.app (--install puts it in ~/Applications)
-release.sh             Versions, builds, signs and publishes an update
+release.sh             Bumps the version, then signs and publishes a notarized Buildkite zip as an update
 Sources/DispatchApp/   The app (see docs/architecture.md)
 site/                  The website (with an interactive demo, sim.js) and update feed, published to Spacefast
 docs/                  Everything else worth knowing
