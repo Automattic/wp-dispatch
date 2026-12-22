@@ -265,13 +265,14 @@
         : siteIcon(p.site, "", r("icon"));
       // A notification about a post leads with the post, like Reminders.remind: "Design crit" / "Theo mentioned you".
       const what = n && `${P[n.who][0]} ${n.action.replace(/ (on|to)$/, "")}`;
-      const title = n ? (p ? p.title : what) : p.title, sub = n ? (p ? what : S[n.site].name) : S[p.site].name;
+      // With no post (a follow), the whole headline is the title and there's no second line, like the app.
+      const title = n ? (p ? p.title : `${what} ${S[n.site].name}`) : p.title, sub = n ? (p ? what : "") : S[p.site].name;
       return `<div class="sim-row sim-later ${st.laterHL === key ? "on" : ""}" data-a="openLater" data-v="${key}"${r("box")}>
         ${pic}
         <div class="main">
           <div class="when ${due ? "due" : ""}"><span${r("when")}>${I.alarmFill}${due ? "Due · " : ""}${rem.label}</span></div>
           <div class="title"><span${r("title")}>${esc(title)}</span></div>
-          <div class="ex"><span${r("excerpt")}>${esc(sub)}</span></div>
+          ${sub ? `<div class="ex"><span${r("excerpt")}>${esc(sub)}</span></div>` : ""}
         </div>
         <button class="sim-icon" data-a="laterDone" data-v="${key}" title="Done"${r("done")}>${I.check}</button>
       </div>`;
@@ -386,9 +387,8 @@
       const readTime = (words) => `${Math.max(1, Math.round(words / 230))} min read`;
       const page = (o) => ({ likers: [], body: [], ...o, read: readTime(o.body?.join(" ").split(/\s+/).length ?? 0) });
       if (st.section === "reader") {
-        const read = `${p.read} read`;
         const eyebrow = p.xpost ? `Cross-posted ${siteLink(p.xpost.from)} → ${siteLink(p.xpost.to)}` : siteLink(p.site);
-        return { ...page({ eyebrow, title: p.title, author: p.author, host: S[p.site].host, ago: p.ago, body: p.body }), read };
+        return { ...page({ eyebrow, title: p.title, author: p.author, host: S[p.site].host, ago: p.ago, body: p.body }) };
       }
       const n = item;
       const comment = n.kind === "comment"

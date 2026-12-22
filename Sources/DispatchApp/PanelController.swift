@@ -64,7 +64,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Bumped to ask the visible list to scroll to its top.
     @Published private(set) var scrollToTopRequest = 0
     @Published var unreadOnly = UserDefaults.standard.bool(forKey: "unreadOnly") {
-        didSet { UserDefaults.standard.set(unreadOnly, forKey: "unreadOnly") }
+        didSet { if !Demo.isOn { UserDefaults.standard.set(unreadOnly, forKey: "unreadOnly") } }
     }
     /// A Dock icon even while Dispatch lives in the menu bar. As a window it always has one.
     @Published var showInDock = UserDefaults.standard.bool(forKey: "showInDock") {

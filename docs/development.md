@@ -74,6 +74,10 @@ To sign out completely, use ⋯ → **Sign Out**, or delete `credentials.json`. 
   screencapture -l<windowID> -x shot.png
   ```
   Afterwards, restart the app normally.
+- **Every state, light and dark, without signing in:** render the demo offscreen. `DISPATCH_SCENES` picks scenes (the website's, plus `signin`, `caught-up`, `saved-empty` and `error`), and `DISPATCH_APPEARANCE=dark` draws Dark Mode. It refuses to run without `DISPATCH_DEMO`, so it never touches your real sign-in or reminders.
+  ```bash
+  BIN=$(swift build --show-bin-path); DYLD_FRAMEWORK_PATH=$BIN DISPATCH_DEMO=$PWD/site/demo-data.json DISPATCH_RENDER=/tmp/dispatch-shots DISPATCH_SCENES=reader-post,signin DISPATCH_APPEARANCE=dark "$BIN/DispatchApp"
+  ```
 - **The website demo:** `./tools/drift/check.sh` renders the app in demo mode and compares it with `site/sim.js`. See "The drift check" in [releasing.md](releasing.md).
 - **Sign-in:** sign out, then Connect. The flow and its constraints are in [auth.md](auth.md).
 - **Updates:** see "Testing an update" in [releasing.md](releasing.md).

@@ -12,7 +12,9 @@ enum Demo {
     static let dataURL = ProcessInfo.processInfo.environment["DISPATCH_DEMO"].map { URL(fileURLWithPath: $0) }
     static let renderURL = ProcessInfo.processInfo.environment["DISPATCH_RENDER"].map { URL(fileURLWithPath: $0) }
     static var isOn: Bool { dataURL != nil }
-    static var isRendering: Bool { renderURL != nil }
+    /// Rendering only ever runs on demo data: without it, staging scenes would sign out the real
+    /// account and cancel real reminders. `AppDelegate` refuses `DISPATCH_RENDER` on its own.
+    static var isRendering: Bool { renderURL != nil && isOn }
 
     /// Stands in for `~/Library/Application Support/Dispatch`.
     static let directory: URL = {
@@ -26,8 +28,12 @@ enum Demo {
 
     /// `DISPATCH_SCENES=a,b` renders only those scenes, plus the states the website doesn't
     /// show (`signin`, `caught-up`, `saved-empty`, `error`). `DISPATCH_APPEARANCE=dark` renders in Dark Mode.
-    static let renderScenes = ProcessInfo.processInfo.environment["DISPATCH_SCENES"]
-        .map { $0.split(separator: ",").map(String.init) } ?? scenes
+    /// `signin` signs the demo out for good, so it always renders last.
+    static let renderScenes: [String] = {
+        let asked = ProcessInfo.processInfo.environment["DISPATCH_SCENES"]
+            .map { $0.split(separator: ",").map(String.init) } ?? scenes
+        return asked.filter { $0 != "signin" } + asked.filter { $0 == "signin" }
+    }()
     static let renderAppearance: NSAppearance.Name =
         ProcessInfo.processInfo.environment["DISPATCH_APPEARANCE"] == "dark" ? .darkAqua : .aqua
 }
