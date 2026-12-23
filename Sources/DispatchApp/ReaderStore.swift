@@ -521,6 +521,18 @@ final class ReaderStore: ObservableObject {
         return found
     }
 
+    /// One post as the Reader sees it, for a notification's post: so it can be liked and saved like any
+    /// Reader post. Kept once found.
+    private var postsByID: [String: ReaderPost] = [:]
+    func post(site: Int, post: Int) async -> ReaderPost? {
+        let key = "\(site)-\(post)"
+        if let known = postsByID[key] { return known }
+        let found = (try? await store.request("read/sites/\(site)/posts/\(post)"))
+            .flatMap { try? JSONDecoder().decode(ReaderPost.self, from: $0) }
+        postsByID[key] = found
+        return found
+    }
+
     // MARK: Likes
     // Real WordPress.com post likes. X-posts like the original post, not the snippet.
 

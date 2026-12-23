@@ -5,6 +5,14 @@ import SwiftUI
 struct DetailPane: View {
     @EnvironmentObject var reader: ReaderStore
     @EnvironmentObject var c: PanelController
+    /// The open notification's post, looked up so it can be liked and saved like a Reader post.
+    @State private var notePost: ReaderPost?
+
+    /// The post a notification is about (a mention, a comment, a like on it); nil for follows and the like.
+    private var notePostKey: String? {
+        guard c.section == .notifications, let t = c.commentTarget else { return nil }
+        return "\(t.site)-\(t.post)"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,7 +20,7 @@ struct DetailPane: View {
                 if c.mode == .attached {
                     IconButton("xmark", help: "Close reader (esc)") { c.closeDetail() }.driftTag("detail.close")
                 }
-                if c.showsPosts, let post = c.selectedPost {
+                if let post = c.showsPosts ? c.selectedPost : notePost {
                     if reader.canLike(post) {
                         LikeButton(state: reader.likeState(post)) { Task { await reader.toggleLike(post) } }
                             .driftTag("detail.like")
@@ -51,6 +59,11 @@ struct DetailPane: View {
             .padding(.horizontal, 12)
             .frame(height: 48)
             .background(WindowDragArea { c.dragWindow(with: $0) })
+            .task(id: notePostKey) {
+                notePost = nil
+                guard notePostKey != nil, let t = c.commentTarget else { return }
+                notePost = await reader.post(site: t.site, post: t.post)
+            }
 
             Divider().opacity(0.6)
 
