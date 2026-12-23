@@ -23,6 +23,7 @@ enum Feedback {
     nonisolated static let maxText = 5000
 
     private static var window: NSWindow?
+    private static var model: FeedbackForm.Model?
 
     /// Takes the picture first, while the panel or window is still on screen, then opens the form.
     static func open(_ c: PanelController) {
@@ -37,6 +38,7 @@ enum Feedback {
             : NSApp.windows.first { !($0 is Panel) && $0.isVisible && $0.canBecomeMain && $0.contentView != nil && $0.title != "Send Feedback" }
         let place = c.section.title + (c.mode == .detached ? ", in a window" : ", in the menu bar")
         let model = FeedbackForm.Model(store: c.store, place: place)
+        Feedback.model = model
         if let source { Task { model.screenshot = await snapshot(source) } }
 
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
@@ -46,12 +48,34 @@ enum Feedback {
         w.contentViewController = NSHostingController(rootView: FeedbackForm(model: model) { [weak w] in w?.close() })
         // Closing drops the draft and the picture with it.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            MainActor.assumeIsolated { window = nil }
+            MainActor.assumeIsolated { Feedback.window = nil; Feedback.model = nil }
         }
         w.center()
         window = w
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
+    }
+
+    /// Debug builds only: `DISPATCH_FEEDBACK_TEST="some text"` opens the form at launch and sends it as
+    /// an idea, so the whole path can be checked without clicking the menu bar. Nothing in a release.
+    static func stageForTest(_ c: PanelController) {
+        #if DEBUG
+        guard let text = ProcessInfo.processInfo.environment["DISPATCH_FEEDBACK_TEST"], !text.isEmpty else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(4)) // signed in, and the panel or window drawn
+            if c.mode == .attached { c.showPanel() }
+            try? await Task.sleep(for: .seconds(2))
+            open(c)
+            try? await Task.sleep(for: .seconds(3)) // the picture
+            guard let form = model else { return FileHandle.standardError.write(Data("feedback test: no form\n".utf8)) }
+            form.kind = .idea
+            form.text = text
+            form.send()
+            for _ in 0..<60 where form.sent == nil && form.error == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            let said = form.sent.map { "sent #\($0.number), screenshot \(form.screenshot != nil)" } ?? form.error ?? "no answer"
+            FileHandle.standardError.write(Data("feedback test: \(said)\n".utf8))
+        }
+        #endif
     }
 
     // MARK: Picture

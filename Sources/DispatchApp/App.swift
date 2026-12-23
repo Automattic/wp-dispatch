@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Alerts.shared.start(controller)
         controller.applyLaunchMode()
         Screenshots.stage(controller)
+        Feedback.stageForTest(controller)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
