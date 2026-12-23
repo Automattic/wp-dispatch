@@ -46,6 +46,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             case .right: "In a panel on the right"
             }
         }
+        /// The saved choice; nothing saved (or something unknown) keeps comments under the post.
+        static func saved(_ raw: String?) -> CommentsPlace { raw.flatMap(CommentsPlace.init(rawValue:)) ?? .below }
         var hint: String {
             switch self {
             case .below: "Slides up over the post, full width and full height."
@@ -54,7 +56,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    @Published var commentsPlace = CommentsPlace(rawValue: UserDefaults.standard.string(forKey: "commentsPlace") ?? "") ?? .below {
+    @Published var commentsPlace = CommentsPlace.saved(Demo.isOn ? nil : UserDefaults.standard.string(forKey: "commentsPlace")) {
         didSet { if !Demo.isOn { UserDefaults.standard.set(commentsPlace.rawValue, forKey: "commentsPlace") } }
     }
     /// The comments column's width, on the right.
@@ -68,6 +70,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     var queuedReply: QueuedReply?
     var queuedFocus: Int?
     private var columnWas: (mode: Mode, shown: Bool)?
+    /// How much the window actually grew for the column (less near the screen's edge), so closing it gives back only that.
+    private var columnGrowth: CGFloat = 0
     /// Bumped by `r`: the comments drawer opens its composer, replying to the notification's comment if it has one.
     @Published private(set) var replyRequest = 0
     /// The keyboard shortcuts sheet (`?`).
@@ -507,7 +511,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func switchSection(_ new: Section) {
         guard new != section else { return }
-        UserDefaults.standard.set(new.rawValue, forKey: "section")
+        if !Demo.isOn { UserDefaults.standard.set(new.rawValue, forKey: "section") }
         if mode == .attached && showDetail { closeDetail() } else { clearSelection() }
         paletteOpen = false
         // Saved and the Reader share the Reader's list: Saved shows `.saved`, and the Reader comes back
@@ -800,12 +804,17 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             animate(panel, to: attachedFrame(), duration: 0.3)
         case .detached:
             guard let window, window.isVisible else { return }
-            let extra = commentsWidth + 1
             var f = window.frame
-            f.size.width = now.shown ? f.width + extra : max(f.width - extra, window.minSize.width)
-            if let vis = window.screen?.visibleFrame {
-                f.size.width = min(f.width, vis.width)
-                if f.maxX > vis.maxX { f.origin.x = max(vis.maxX - f.width, vis.minX) }
+            if now.shown {
+                f.size.width += commentsWidth + 1
+                if let vis = window.screen?.visibleFrame {
+                    f.size.width = min(f.width, vis.width)
+                    if f.maxX > vis.maxX { f.origin.x = max(vis.maxX - f.width, vis.minX) }
+                }
+                columnGrowth = f.width - window.frame.width
+            } else {
+                f.size.width = max(f.width - columnGrowth, window.minSize.width)
+                columnGrowth = 0
             }
             animate(window, to: f, duration: 0.3)
         }

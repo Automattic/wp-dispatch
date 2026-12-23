@@ -11,9 +11,10 @@ final class SettingsTests: XCTestCase {
 
     func testUnknownSavedPlaceFallsBackToBelow() {
         // A missing or unknown saved value keeps today's behaviour: comments under the post.
-        XCTAssertNil(PanelController.CommentsPlace(rawValue: ""))
-        XCTAssertNil(PanelController.CommentsPlace(rawValue: "left"))
-        XCTAssertEqual(PanelController.CommentsPlace(rawValue: "right"), .right)
+        XCTAssertEqual(PanelController.CommentsPlace.saved(nil), .below)
+        XCTAssertEqual(PanelController.CommentsPlace.saved(""), .below)
+        XCTAssertEqual(PanelController.CommentsPlace.saved("left"), .below)
+        XCTAssertEqual(PanelController.CommentsPlace.saved("right"), .right)
     }
 
     @MainActor
