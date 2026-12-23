@@ -13,6 +13,10 @@ enum Screenshots {
             Task { await tryBrowse(controller, into: URL(fileURLWithPath: dir)) }
             return
         }
+        if let file = ProcessInfo.processInfo.environment["DISPATCH_TIME_BROWSE"] {
+            Task { await timeBrowse(controller, into: URL(fileURLWithPath: file)) }
+            return
+        }
         if let dir = ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL"] {
             Task { await tryRail(controller, into: URL(fileURLWithPath: dir)) }
             return
@@ -299,5 +303,65 @@ extension Screenshots {
         c.switchSection(.reader)
         c.hidePanel()
         note("done")
+    }
+}
+
+extension Screenshots {
+    /// `DISPATCH_TIME_BROWSE=<file>`: times Browse's Suggested list loading from nothing, as on a fresh launch,
+    /// on the signed-in account, three times, and writes the times to `<file>`. Read-only: it follows nothing.
+    /// Each round uses new stores, so nothing loaded earlier in memory helps. Round 1 has nothing on disk
+    /// either (a first launch); rounds 2 and 3 have what round 1 left there (a relaunch). It keeps its own
+    /// copy of the lists in a temporary folder, so the app's own is untouched.
+    static func timeBrowse(_ c: PanelController, into file: URL) async {
+        var log: [String] = []
+        func note(_ s: String) {
+            log.append(s)
+            try? log.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        let send: SubscriptionStore.Send = { [store = c.store] path, version, method, body in
+            try await store.request(path, version: version, method: method, body: body)
+        }
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("dispatch-time-browse.json")
+        try? FileManager.default.removeItem(at: cache)
+        try? await Task.sleep(for: .seconds(2))
+        for round in 1...3 {
+            let subs = SubscriptionStore(send: send), browse = BrowseStore(send: send, cacheURL: cache)
+            let start = Date()
+            func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+            var seen: [String: Int] = [:]
+            // Watches what the list would show, every 20 ms, while it loads.
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    if seen["first"] == nil, browse.picks?.isEmpty == false || browse.recommended?.isEmpty == false { seen["first"] = ms() }
+                    if seen["picks"] == nil, browse.picks != nil { seen["picks"] = ms() }
+                    if seen["recommended"] == nil, browse.recommended != nil { seen["recommended"] = ms() }
+                    if seen["topics"] == nil, !browse.topics.isEmpty { seen["topics"] = ms() }
+                    if seen["topic"] == nil, let t = browse.topic, browse.topicSites[t.slug] != nil { seen["topic"] = ms() }
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            await browse.load(subs)
+            let total = ms()
+            try? await Task.sleep(for: .milliseconds(60))
+            watch.cancel()
+            note("round \(round): first rows \(seen["first"] ?? -1) ms, Editor's picks \(seen["picks"] ?? -1), Recommended \(seen["recommended"] ?? -1), topics \(seen["topics"] ?? -1), first topic's sites \(seen["topic"] ?? -1), done \(total) ms; following \(subs.subs.count)")
+        }
+        // Each call alone, for where the time goes.
+        let b = BrowseStore(send: send), s = SubscriptionStore(send: send)
+        func time(_ name: String, _ work: () async -> Void) async {
+            let t = Date(); await work(); note("  \(name): \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+        }
+        note("calls one at a time:")
+        await time("your following list (all pages)") { await s.load() }
+        await time("Editor's picks") { _ = await b.fetchPicks() }
+        await time("Recommended") { _ = await b.fetchRecommended() }
+        await time("topics") { _ = await b.fetchTopics() }
+        await time("topics, then the first topic's sites") { if let t = await b.fetchTopics()?.first { _ = await b.fetchTopic(t.slug) } }
+        for n in [20, 10] {
+            await time("Editor's picks, \(n) instead of 40") { _ = try? await send("freshly-pressed?number=\(n)&meta=site", "v1.2", "GET", nil) }
+        }
+        await time("Editor's picks, 40 without meta=site") { _ = try? await send("freshly-pressed?number=40", "v1.2", "GET", nil) }
+        try? FileManager.default.removeItem(at: cache)
+        note("end")
     }
 }

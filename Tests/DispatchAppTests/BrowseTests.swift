@@ -212,7 +212,7 @@ final class BrowseTests: XCTestCase {
         await browse.load(subs)
         XCTAssertEqual(browse.picks, [])
         XCTAssertEqual(browse.failed, [.picks, .recommended, .topics])
-        XCTAssertFalse(api.calls.contains { $0.path.hasPrefix("freshly-pressed") })
+        XCTAssertEqual(browse.recommended, [])
 
         api.failing = []
         await browse.load(subs, force: true) // Try Again
@@ -228,5 +228,77 @@ final class BrowseTests: XCTestCase {
         api.during["freshly-pressed"] = { browse.reset() }
         await browse.load(subs)
         XCTAssertNil(browse.picks, "an answer for the account that signed out isn't shown")
+    }
+
+    private func fullAPI() -> FakeAPI {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/tags/photography/cards"] = topicJSON
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[{"title":"Photography","slug":"photography"}]}"#
+        return api
+    }
+
+    private func tempCache() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("browse-test-\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testEachSectionShowsWithoutWaitingForTheSlowOnes() async {
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        var whilePicksLoad: [String]?
+        var topicWhilePicksLoad: [String]?
+        api.during["freshly-pressed"] = { // Editor's picks is the slow one
+            try? await Task.sleep(for: .milliseconds(200))
+            whilePicksLoad = browse.recommended?.map(\.name)
+            topicWhilePicksLoad = browse.topicSites["photography"]?.map(\.name)
+        }
+        await browse.load(subs)
+        XCTAssertEqual(whilePicksLoad, ["Filosofa's Word", "conradbrunstrom"])
+        XCTAssertEqual(topicWhilePicksLoad, ["Tim Jeffers Photography"])
+        XCTAssertEqual(browse.picks?.count, 2)
+    }
+
+    func testReopeningShowsTheLastListsAtOnceThenNewOnes() async {
+        let cache = tempCache()
+        let first = fullAPI()
+        await BrowseStore(send: { try await first.send($0, $1, $2, $3) }, cacheURL: cache).load(first.store())
+
+        // A relaunch: new stores, and Editor's picks is slow to answer.
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache)
+        var shownBeforeAnyAnswer: [String]?
+        var topicBeforeAnyAnswer: [String]?
+        api.during["read/following/mine"] = {
+            shownBeforeAnyAnswer = browse.picks?.map(\.name)
+            topicBeforeAnyAnswer = browse.topicSites[browse.topic?.slug ?? ""]?.map(\.name)
+        }
+        api.failing = ["freshly-pressed"]
+        await browse.load(subs)
+        XCTAssertEqual(shownBeforeAnyAnswer, ["Ephemeral New York", "bluejayblog"])
+        XCTAssertEqual(topicBeforeAnyAnswer, ["Tim Jeffers Photography"])
+        XCTAssertEqual(browse.picks?.count, 2, "a list that fails to refresh keeps the one showing")
+        XCTAssertFalse(browse.failed.contains(.picks))
+    }
+
+    func testSignOutRemovesTheListsFromDisk() async {
+        let cache = tempCache()
+        let api = fullAPI()
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache)
+        await browse.load(api.store())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+        browse.reset()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+    }
+
+    func testTheCacheIsInTheAppsOwnCachesFolder() {
+        XCTAssertTrue(BrowseStore.defaultCacheURL.path.contains("/Library/Caches/"))
+        XCTAssertFalse(BrowseStore.defaultCacheURL.path.contains("Application Support"))
     }
 }
