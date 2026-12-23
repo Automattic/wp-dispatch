@@ -71,6 +71,7 @@ struct ListPane: View {
             }
             switch c.section {
             case .notifications: NotificationList()
+            case .reader where c.browsing: BrowseList()
             case .reader where c.subsStyle == .list && c.followingOpen: FollowingList(query: c.listQuery)
             case .reader where c.subsStyle == .sites && reader.feed == .sites: SitesList(query: c.sitesQuery)
             case .reader: PostList()
@@ -202,7 +203,9 @@ struct ReaderFilters: View {
     @EnvironmentObject var c: PanelController
 
     var body: some View {
-        if c.subsStyle == .list && c.followingOpen {
+        if c.browsing {
+            BrowseHeader()
+        } else if c.subsStyle == .list && c.followingOpen {
             FollowingHeader()
         } else if case .site(let id, _) = reader.feed {
             HStack(spacing: 8) {
@@ -224,7 +227,7 @@ struct ReaderFilters: View {
                     .init("Following", ReaderStore.Feed.blogs),
                     .init("Automattic", .p2s),
                     .init("Saved", .saved, badge: reader.savedCount, symbol: "bookmark.fill", quietBadge: true),
-                ] + (c.subsStyle == .sites ? [.init("Sites", .sites)] : []), selection: reader.feed) { reader.show($0) }
+                ] + (c.subsStyle == .sites ? [.init("Sites", .sites)] : []), selection: reader.feed) { c.browseOpen = false; reader.show($0) }
                 Spacer()
                 if reader.feed != .sites { UpdatedStamp(date: reader.updatedAt) }
                 BackToTopButton()

@@ -517,10 +517,12 @@ enum IconFinder {
     }
 
     /// WordPress.com's own W (`s0.wp.com/i/favicon.ico`, `webclip.png`) stands in for sites without an
-    /// icon; it isn't theirs, so they get the letter like any other site without one.
+    /// icon; it isn't theirs, so they get the letter like any other site without one. Editor's picks send
+    /// it through WordPress.com's image proxy (`i0.wp.com/s0.wp.com/i/webclip.png`).
     static func isDefault(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        return host.hasSuffix(".wp.com") && url.path.hasPrefix("/i/")
+        guard let host = url.host?.lowercased(), host.hasSuffix(".wp.com") else { return false }
+        let path = url.path.lowercased()
+        return path.hasPrefix("/i/") || path.range(of: #"^/s\d\.wp\.com/i/"#, options: .regularExpression) != nil
     }
 
     private static func isImage(_ url: URL) async -> Bool {

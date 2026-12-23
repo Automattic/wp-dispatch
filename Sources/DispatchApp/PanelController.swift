@@ -103,13 +103,24 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         didSet {
             UserDefaults.standard.set(subsStyle.rawValue, forKey: "subsStyle")
             followingOpen = false
+            browseOpen = false
             paletteOpen = false
             if sitePage != nil { closeDetail() }
             if subsStyle != .sites { reader.forgetSites() }
         }
     }
     /// A: the Following list is showing in place of the Reader's posts.
-    @Published var followingOpen = false
+    @Published var followingOpen = false {
+        didSet { if !followingOpen { browseOpen = false } }
+    }
+    /// Browse (popular and recommended sites) is open over A's Following list or B's Sites tab.
+    /// C shows it in the palette while nothing is typed.
+    @Published var browseOpen = false
+    /// Browse is what the list shows right now.
+    var browsing: Bool {
+        browseOpen && section == .reader
+            && (subsStyle == .list ? followingOpen : subsStyle == .sites && reader.feed == .sites)
+    }
     /// C: the ⌘N palette is open. It opens empty.
     @Published var paletteOpen = false {
         didSet { if paletteOpen && !oldValue { paletteQuery.text = "" } }
@@ -122,6 +133,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     let store: Store
     let reader: ReaderStore
     let subs: SubscriptionStore
+    let browse: BrowseStore
     let listWidth: CGFloat = 380
     /// The reader's width in the menu bar panel; drag the divider to change it.
     @Published private(set) var detailWidth: CGFloat = {
@@ -182,12 +194,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         self.store = store
         reader = ReaderStore(store: store)
         subs = SubscriptionStore(store: store)
+        browse = BrowseStore(store: store)
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 620),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
 
         hosting = NSHostingView(rootView: AnyView(RootView().environmentObject(store).environmentObject(reader)
-            .environmentObject(subs).environmentObject(self)))
+            .environmentObject(subs).environmentObject(browse).environmentObject(self)))
         subs.onChange = { [weak reader] in reader?.followsChanged() }
         reader.onSitesRefresh = { [weak subs] in Task { await subs?.load() } }
         hosting.sizingOptions = []
@@ -442,6 +455,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         showingKeys = false
         laterHighlight = nil
         followingOpen = false
+        browseOpen = false
         paletteOpen = false
         unreadOnly = false
         section = .notifications
@@ -461,8 +475,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Signed out: nothing typed, open or found for the last account stays on screen.
     private func forgetSubscriptions() {
         subs.reset()
+        browse.reset()
         for q in [listQuery, sitesQuery, paletteQuery] { q.reset() }
         followingOpen = false
+        browseOpen = false
         paletteOpen = false
         sitePage = nil
     }
@@ -482,6 +498,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         currentPost = nil
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { sitePage = site }
         openDetail()
+    }
+
+    /// A site from Browse: its page in the reader pane, from any tab (C's palette closes first).
+    func previewSite(_ site: SiteCandidate) {
+        paletteOpen = false
+        if section != .reader { switchSection(.reader) }
+        showSitePage(site)
     }
 
     /// One followed site's posts in the Reader list ("Show Only"), from any of the three.
@@ -554,7 +577,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .notifications:
             let list = visibleNotes
             if let note = step(list, list.firstIndex { $0.id == selectedID }) { select(note) }
-        case .reader where followingOpen:
+        case .reader where followingOpen || browsing:
             return
         case .reader where reader.feed == .sites:
             let list = visibleSites
@@ -603,8 +626,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         let stops = self.stops
         guard let i = stops.firstIndex(of: here) else { return }
         let next = stops[min(max(i + delta, 0), stops.count - 1)]
-        guard next != here || (section == .reader && (reader.isSiteFeed || followingOpen)) else { return }
+        guard next != here || (section == .reader && (reader.isSiteFeed || followingOpen || browsing)) else { return }
         followingOpen = false
+        browseOpen = false
         switch next {
         case .notes(let unread):
             switchSection(.notifications)
@@ -628,6 +652,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     func refreshCurrent() async {
         switch section {
         case .notifications: await store.refresh()
+        case .reader where browsing: await browse.load(subs, force: true)
         case .reader: await reader.refresh()
         case .later: break // reminders are local
         }
@@ -799,6 +824,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
         switch e.keyCode {
         case 53: // esc: keys sheet, then a single site's feed, then the reader, then the panel
+            if browsing, !showDetail { browseOpen = false; return nil }
             if section == .reader, followingOpen, !showDetail { followingOpen = false; return nil }
             if section == .reader, reader.isSiteFeed, !showDetail { reader.show(reader.previousFeed); return nil }
             if mode == .attached { showDetail ? closeDetail() : hidePanel() } else { closeDetail() }
@@ -912,14 +938,17 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Draws the panel (or window) as it is now into a PNG, without needing the screen.
     /// A second copy of the views, as the website's demo renders: text drawn over the panel's blur
     /// (vibrancy) doesn't come out offscreen, so this one sits on the window colour instead.
-    func snapshot(to url: URL) async {
+    /// `height` draws it taller than it is, to see what's below the fold.
+    func snapshot(to url: URL, height: CGFloat? = nil) async {
         guard let live = hosting else { return }
         // The panel's own frame lags its animation (and doesn't animate at all while the screen is locked).
-        let size = mode == .detached ? live.bounds.size
+        var size = mode == .detached ? live.bounds.size
             : NSSize(width: listWidth + (showDetail ? detailWidth + 1 : 0), height: live.bounds.height)
+        if let height { size.height = height }
         let host = NSHostingView(rootView: AnyView(RootView()
             .background(Color(nsColor: .windowBackgroundColor))
-            .environmentObject(store).environmentObject(reader).environmentObject(subs).environmentObject(self)))
+            .environmentObject(store).environmentObject(reader).environmentObject(subs).environmentObject(browse)
+            .environmentObject(self)))
         host.sizingOptions = []
         host.appearance = live.effectiveAppearance
         host.frame = NSRect(origin: .zero, size: size)
