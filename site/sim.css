@@ -14,14 +14,13 @@
   --s-fill: rgba(0, 0, 0, 0.05); --s-fill-2: rgba(0, 0, 0, 0.08);
   --s-accent: #3858e9; --s-accent-soft: rgba(56, 88, 233, 0.14); --s-accent-line: rgba(56, 88, 233, 0.35);
   --s-pink: #e5397a; --s-like: #f5b000; --s-link: #0a66d8; --s-mark: rgba(255, 196, 0, 0.32);
-  --s-menubar: rgba(255, 255, 255, 0.55);
+  --s-menubar: rgba(255, 255, 255, 0.4);
+  --s-dock: rgba(255, 255, 255, 0.32); --s-dock-edge: rgba(255, 255, 255, 0.5);
   --s-ring: #ececec; --s-popover: rgba(250, 250, 252, 0.9);
   --s-control: #fff; --s-fill-pill: rgba(0, 0, 0, 0.07); --s-grip: rgba(0, 0, 0, 0.14); --s-accent-sel: rgba(56, 88, 233, 0.16);
   position: absolute; top: 0; left: 0; width: 1000px; height: 690px; /* DESK_H in sim.js */
   transform-origin: 0 0;
-  background: radial-gradient(120% 90% at 10% 0%, var(--s-bg-desk-1), transparent 60%),
-              radial-gradient(90% 90% at 100% 100%, var(--s-bg-desk-2), transparent 60%),
-              var(--s-bg-desk-3);
+  background: var(--s-bg-desk-3) url(img/wallpaper-light.webp) center / cover no-repeat; /* made-up wallpaper, site/CREDITS.md */
   color: var(--s-text);
   font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -38,9 +37,11 @@
     --s-fill: rgba(255, 255, 255, 0.06); --s-fill-2: rgba(255, 255, 255, 0.1);
     --s-accent: #7b90ff; --s-accent-soft: rgba(123, 144, 255, 0.18); --s-accent-line: rgba(123, 144, 255, 0.4);
     --s-mark: rgba(255, 196, 0, 0.25); --s-link: #5aa8ff;
-    --s-menubar: rgba(20, 20, 24, 0.5);
+    --s-menubar: rgba(20, 20, 24, 0.35);
     --s-ring: #323232; --s-popover: rgba(48, 48, 52, 0.92);
     --s-control: #3a3a3d; --s-fill-pill: rgba(255, 255, 255, 0.08); --s-grip: rgba(255, 255, 255, 0.16); --s-accent-sel: rgba(123, 144, 255, 0.2);
+    --s-dock: rgba(40, 40, 44, 0.42); --s-dock-edge: rgba(255, 255, 255, 0.16);
+    background-image: url(img/wallpaper-dark.webp);
   }
 }
 /* :where keeps this reset weaker than the component classes below. */
@@ -48,13 +49,19 @@
 .sim svg { display: block; }
 
 /* Menu bar */
+/* Like macOS 14/15: translucent over the wallpaper, Apple menu, the app's menus, status items, the clock. */
 .sim-menubar {
-  position: absolute; inset: 0 0 auto 0; height: 26px; display: flex; align-items: center; gap: 18px;
-  padding: 0 14px; background: var(--s-menubar); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  font-size: 12.5px; font-weight: 500;
+  position: absolute; inset: 0 0 auto 0; height: 26px; display: flex; align-items: center; gap: 17px;
+  padding: 0 14px 0 18px; background: var(--s-menubar); backdrop-filter: blur(24px) saturate(1.8); -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  font-size: 13px; font-weight: 400; letter-spacing: -0.005em;
 }
+.sim-menubar b { font-weight: 700; }
 .sim-menubar .spacer { flex: 1; }
-.sim-menubar .apple { font-size: 14px; }
+.sim-menubar .apple svg { width: 13px; height: 16px; margin-top: -2px; }
+.sim-menubar .st { display: flex; align-items: center; height: 20px; margin-right: -3px; }
+.sim-menubar .st svg { height: 13px; width: auto; }
+.sim-menubar .st:has(> svg[viewBox="0 0 27 13"]) svg { height: 12px; } /* the battery */
+.sim-menubar .clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sim-w {
   min-width: 26px; height: 20px; padding: 0 5px; border-radius: 5px; display: flex; align-items: center; justify-content: center; gap: 4px;
   transition: background .15s;
@@ -66,13 +73,17 @@
 
 /* Dock: fills the bottom of the wide shot, so it reads as a whole Mac screen. */
 .sim-dock {
-  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 8px; padding: 6px;
-  border-radius: 18px; background: var(--s-menubar); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 0 0 .5px rgba(0,0,0,.12);
+  position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; padding: 4px 5px 5px;
+  border-radius: 19px; background: var(--s-dock); backdrop-filter: blur(28px) saturate(1.8); -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: inset 0 0 0 .5px var(--s-dock-edge), 0 0 0 .5px rgba(0,0,0,.18), 0 8px 24px rgba(0,0,0,.12);
 }
-.sim-dock img.app { width: 0; height: 44px; margin-left: -8px; opacity: 0; transition: width .35s, margin .35s, opacity .35s; }
-.sim-dock.running img.app { width: 44px; margin-left: 0; opacity: 1; }
-.sim-dock.running::after { content: ""; position: absolute; right: 27px; bottom: 1px; width: 4px; height: 4px; border-radius: 50%; background: var(--s-text); opacity: .55; }
+.sim-dock .i { position: relative; display: block; }
+.sim-dock img { width: 48px; height: 48px; display: block; filter: drop-shadow(0 1.5px 2px rgba(0,0,0,.18)); }
+/* A running app has a small dot under it, like the real Dock. */
+.sim-dock .i.run::after, .sim-dock.running .i.app::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 3.5px; height: 3.5px; margin-left: -1.75px; border-radius: 50%; background: var(--s-text); opacity: .7; }
+.sim-dock .sep { width: 1px; height: 40px; margin: 0 5px; background: var(--s-dock-edge); box-shadow: 1px 0 0 rgba(0,0,0,.08); }
+.sim-dock img.app { width: 0; margin-left: -3px; opacity: 0; transition: width .35s, margin .35s, opacity .35s; }
+.sim-dock.running img.app { width: 48px; margin-left: 0; opacity: 1; }
 /* ⌘-Tab */
 .sim-switcher {
   position: absolute; z-index: 7; left: 50%; top: 300px; transform: translate(-50%, -50%) scale(.96); display: flex; gap: 14px; align-items: center;
@@ -80,11 +91,9 @@
   opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none;
 }
 .sim-switcher.show { opacity: 1; transform: translate(-50%, -50%); }
-.sim-switcher span, .sim-switcher img { width: 64px; height: 64px; border-radius: 15px; }
-.sim-switcher span { background: linear-gradient(color-mix(in srgb, var(--c) 70%, #fff), var(--c)); }
-.sim-switcher img.on { outline: 6px solid rgba(255,255,255,.28); outline-offset: 2px; border-radius: 14px; }
+.sim-switcher img { width: 72px; height: 72px; padding: 4px; border-radius: 16px; }
+.sim-switcher img.on { background: rgba(255,255,255,.22); }
 .sim-switcher b { position: absolute; bottom: 8px; right: 18px; width: 72px; text-align: center; color: #fff; font-size: 11px; font-weight: 600; }
-.sim-dock span { width: 44px; height: 44px; border-radius: 11px; background: linear-gradient(color-mix(in srgb, var(--c) 70%, #fff), var(--c)); }
 
 /* Panel: trailing-anchored, so the reader is revealed from behind the list */
 .sim-panel {
@@ -168,6 +177,9 @@
 .sim-av.tiny { width: 20px; height: 20px; font-size: 8px; }
 .sim-av.mini { width: 18px; height: 18px; font-size: 7.5px; }
 .sim-av.huge { width: 52px; height: 52px; font-size: 19px; }
+.sim-av, .sim-site { overflow: hidden; }
+.sim-av img, .sim-site img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+.sim-av:has(img), .sim-site:has(img) { background: var(--s-fill-2); }
 .sim-site { width: 34px; height: 34px; border-radius: 8px; font-size: 15px; position: relative; font-family: ui-rounded, -apple-system, sans-serif; }
 .sim-site.small { width: 26px; height: 26px; border-radius: 6px; font-size: 12px; }
 .sim-site.tiny { width: 20px; height: 20px; border-radius: 5px; font-size: 9px; }

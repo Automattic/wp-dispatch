@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dispatch for WordPress.com</title>
-<meta name="description" content="A menu bar app for skimming your WordPress.com notifications, blogs and P2s.">
+<meta name="description" content="A menu bar app for skimming your WordPress.com notifications and the blogs you follow.">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="sim.css?v=eb30f648b0">
+<link rel="stylesheet" href="sim.css?v=613786b86a">
 <style>
   /* Borrowed from wordpress.studio's look (style only): warm neutrals and faint lines, quiet tight headings,
      each demo on a rounded surface, wide pages with space between sections instead of rules, plain pill buttons. */
@@ -39,6 +39,8 @@
     }
   }
   * { box-sizing: border-box; }
+  /* Automattic-only parts stay hidden until sim.js knows who's looking (it removes the ones that don't apply). */
+  html:not(.a8c) [data-a8c] { display: none; }
   body {
     margin: 0;
     background: var(--bg);
@@ -93,11 +95,10 @@
   .kicker { margin: 0 0 12px; color: var(--accent); font-size: 15px; font-weight: 500; }
   .row h2 { margin: 0 0 16px; font-size: clamp(28px, 1.5rem + 1.2vw, 40px); font-weight: 400; line-height: 1.18; letter-spacing: var(--tracking); }
   .row .copy p:not(.kicker) { margin: 0; color: var(--muted); font-size: 17px; }
-  /* The demo sits on a rounded surface, an even inset all round. The surface is drawn as a spread shadow so the demo
-     keeps the full width the app's layout is measured against, and it reaches into the gutter by the inset. */
-  .stage { margin: var(--inset) 0; min-width: 0; }
-  .stage .sim-scale { border-radius: calc(var(--radius) - var(--inset) / 2); box-shadow: 0 0 0 var(--inset) var(--surface); }
-  .stage .sim-tour { margin-top: calc(var(--inset) + 16px); }
+  /* The demo's desktop sits right on the page, no frame around it. */
+  .stage { margin: 0; min-width: 0; }
+  .stage .sim-scale { border-radius: 14px; }
+  .stage .sim-tour { margin-top: 16px; }
   kbd {
     font: 500 0.82em/1 -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 7px; border-radius: 6px;
     background: var(--surface); color: var(--text);
@@ -127,7 +128,7 @@
   <div class="intro">
     <img class="app-icon" src="icon.png" width="96" height="96" alt="">
     <h1>Dispatch <span>for WordPress.com</span></h1>
-    <p class="lede">Your WordPress.com notifications, blogs and P2s, one click away in the menu bar. Skim everything, read what matters, and never lose the afternoon to a browser tab.</p>
+    <p class="lede">Your WordPress.com notifications<span data-public> and the blogs you follow</span><span data-a8c>, blogs and P2s</span>, one click away in the menu bar. Skim everything, read what matters, and never lose the afternoon to a browser tab.</p>
     <!-- Dispatch is for Automatticians only for now, and there's no public download link on purpose.
          The plan for a team-only download is in Bond's areas/felix/dispatch/docs/site-access.md.
          When it's ready: put a Download button here and in the nav (and in tools/release/log.mjs),
@@ -217,11 +218,14 @@
       <figcaption class="sim-tour"><button class="sim-play" data-sim-play type="button" aria-label="Play"></button><span class="sim-caption" data-sim-caption>Rest on a face or a site icon.</span></figcaption>
     </figure>
   </section>
-  <section class="row" data-sim-row>
+  <!-- Automattic only: sim.js keeps [data-a8c] parts for visitors who can open a8c/demo-data.json (a team-only path)
+       and removes them for everyone else. See Bond's areas/felix/dispatch/docs/site-access.md. -->
+  <section class="row" data-sim-row data-a8c>
     <div class="copy">
       <p class="kicker">P2s</p>
-      <h2>Keep up with your team, minus the repeats.</h2>
-      <p>Your P2s get a tab of their own. A post cross-posted to several P2s shows up once, and opens the original.</p>
+      <h2>Every P2 you follow, without the x-post echo.</h2>
+      <p>Your P2s get their own tab, under Automattic. An x-post shows up once, says where it came from and opens the original, so a release train posted to three P2s is one row, not three.</p>
+      <p class="fine">Mentions from a P2 land in Notifications with your name highlighted, so you can answer before Thursday's crit.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="xposts" data-sim-still="xposts"></div>
@@ -263,6 +267,6 @@
   </div>
 </main>
 <footer><a href="releases/">Release notes</a> · Dispatch isn't an official WordPress.com app. It signs in with your WordPress.com account and keeps your sign-in only on your Mac. Everyone in the demos is made up.</footer>
-<script src="sim.js?v=7dfacbe3ac"></script>
+<script src="sim.js?v=e5081d7ac2"></script>
 </body>
 </html>

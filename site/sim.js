@@ -14,12 +14,26 @@
  *   DispatchSim.do.section("reader"), .feed("p2s"), .site("kettle"), .select("waits"), .move(1), .comments(), .likePost(), …
  */
 (() => {
-  const roots = document.querySelectorAll("[data-dispatch-sim]");
-  if (!roots.length) return;
-  const ICON = new URL("icon.png", document.currentScript.src).href; // the app icon, for the Dock and ⌘-Tab
-  fetch(new URL("demo-data.json", document.currentScript.src))
-    .then((r) => r.json())
-    .then((data) => roots.forEach((root) => mount(root, data)));
+  const BASE = document.currentScript.src;
+  const ICON = new URL("icon.png", BASE).href; // the app icon, for the Dock and ⌘-Tab
+  const IMG = (path) => new URL(path, BASE).href;
+  // The Automattic-only parts (P2s). a8c/demo-data.json sits on a path only the Automattic Spacefast team can open
+  // (see Bond's areas/felix/dispatch/docs/site-access.md). If it loads, this visitor is signed in to Automattic: add the
+  // P2s to the demo and show the [data-a8c] parts. Anyone else gets a sign-in page or an error, and the public page.
+  const a8c = fetch(new URL("a8c/demo-data.json", BASE), { credentials: "same-origin", cache: "no-store" })
+    .then((r) => (r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null))
+    .catch(() => null);
+  const pub = fetch(new URL("demo-data.json", BASE)).then((r) => r.json());
+  Promise.all([pub, a8c]).then(([data, extra]) => {
+    if (extra) {
+      for (const k of ["people", "sites", "posts", "feeds"]) Object.assign(data[k], extra[k] || {});
+      const swap = Object.fromEntries((extra.notes || []).map((n) => [n.id, n]));
+      data.notes = data.notes.map((n) => swap[n.id] || n);
+    }
+    document.documentElement.classList.add(extra ? "a8c" : "public");
+    document.querySelectorAll(extra ? "[data-public]" : "[data-a8c]").forEach((el) => el.remove());
+    document.querySelectorAll("[data-dispatch-sim]").forEach((root) => mount(root, data));
+  });
 
   // One stage. Everything below, made-up data included, is per stage, so stages don't share likes or replies.
   function mount(root, data) {
@@ -64,6 +78,23 @@
       cursor: `<svg viewBox="0 0 18 24"><path d="M1.5 1.5v17.2l4.4-4.1 2.9 6.6 2.9-1.3-2.8-6.4h6.2z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
     };
 
+    // Menu bar status items, drawn after SF Symbols: battery, Wi-Fi, Spotlight, Control Center.
+    const MB = {
+      apple: `<svg viewBox="0 0 14 17" fill="currentColor"><path d="M11.6 9c0-2 1.6-2.9 1.7-3-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7C3.4 4.5 2 5.3 1.3 6.6c-1.5 2.5-.4 6.3 1 8.4.7 1 1.5 2.1 2.6 2 1-.1 1.4-.7 2.7-.7 1.2 0 1.6.7 2.6.6 1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.2-.8-2.2-3.6zM9.6 3c.6-.7.9-1.6.8-2.6-.8 0-1.8.5-2.4 1.2-.5.6-1 1.6-.9 2.5.9.1 1.9-.4 2.5-1.1z"/></svg>`,
+      battery: `<svg viewBox="0 0 27 13" fill="none"><rect x=".75" y=".75" width="22.5" height="11.5" rx="3.4" stroke="currentColor" stroke-opacity=".45" stroke-width="1.1"/><rect x="2.4" y="2.4" width="15.4" height="8.2" rx="1.9" fill="currentColor"/><path d="M24.6 4.4v4.2c.9-.3 1.4-1.1 1.4-2.1s-.5-1.8-1.4-2.1z" fill="currentColor" fill-opacity=".45"/></svg>`,
+      wifi: `<svg viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.3 0 4.4.9 6 2.4.2.2.5.2.7 0l.9-.9c.2-.2.2-.5 0-.7C13.6 1.1 10.9 0 8 0S2.4 1.1.4 3c-.2.2-.2.5 0 .7l.9.9c.2.2.5.2.7 0 1.6-1.5 3.7-2.4 6-2.4z"/><path d="M8 5.8c1.3 0 2.5.5 3.5 1.3.2.2.5.2.7 0l.9-.9c.2-.2.2-.5 0-.7C11.7 4.3 9.9 3.6 8 3.6s-3.7.7-5.1 1.9c-.2.2-.2.5 0 .7l.9.9c.2.2.5.2.7 0 1-.8 2.2-1.3 3.5-1.3z"/><path d="M10.2 8.6c.2-.2.2-.5 0-.7-.6-.5-1.4-.8-2.2-.8s-1.6.3-2.2.8c-.2.2-.2.5 0 .7l1.9 1.9c.2.2.5.2.7 0z"/></svg>`,
+      search: `<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5.8" cy="5.8" r="4.6"/><path d="M9.3 9.3 13 13"/></svg>`,
+      control: `<svg viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".8" y=".8" width="14.4" height="5" rx="2.5"/><circle cx="12.7" cy="3.3" r="1.5" fill="currentColor" stroke="none"/><rect x=".8" y="8.2" width="14.4" height="5" rx="2.5"/><circle cx="3.3" cy="10.7" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+    };
+    // The menu bar clock, as macOS shows it: "Wed Dec 23  9:41 AM", today's date and the visitor's time.
+    function clockText(now = new Date()) {
+      const day = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", "");
+      return `${day}\u2003${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+    }
+    // The Dock: made-up apps drawn like real Mac icons (site/img/apps). The ones with a dot are running.
+    const DOCK = ["files", "browser", "mail", "chat", "calendar", "notes", "music", "design", "terminal", "settings"];
+    const DOCK_ON = ["files", "browser", "chat", "design"];
+
     const VERSION = "0.6.0"; // release.sh keeps this in step with the app
     const DESK_H = 690; // the desk (wallpaper, menu bar, panel and Dock) is 1000 wide; match .sim in sim.css
 
@@ -99,9 +130,11 @@
     // `data-card` opens a hovercard: person:<who> or site:<site>.
     // `data-drift` names a part for the drift check (tools/drift), matching a `driftTag` in the app.
     const dt = (name) => ` data-drift="${name}"`;
+    // Faces and site icons are photos (site/img, see site/CREDITS.md); initials only if one is missing.
+    const pic = (src) => `<img src="${IMG(src)}" alt="" loading="lazy" decoding="async">`;
     const av = (who, cls = "sim-av", card = true, attrs = "") =>
-      `<div class="${cls}" style="--c:${P[who][1]}"${card ? ` data-card="person:${who}"` : ""}${attrs}>${initials(who)}</div>`;
-    const siteIcon = (site, extra = "", attrs = "") => `<div class="sim-site ${extra}" style="--c:${S[site].color}" data-card="site:${site}"${attrs}>${S[site].name.replace("+", "")[0].toUpperCase()}</div>`;
+      `<div class="${cls}" style="--c:${P[who][1]}"${card ? ` data-card="person:${who}"` : ""}${attrs}>${CARD[who].avatar ? pic(CARD[who].avatar) : initials(who)}</div>`;
+    const siteIcon = (site, extra = "", attrs = "") => `<div class="sim-site ${extra}" style="--c:${S[site].color}" data-card="site:${site}"${attrs}>${S[site].icon ? pic(S[site].icon) : S[site].name.replace("+", "")[0].toUpperCase()}</div>`;
     const marked = (text) => esc(text).replace(/@robin|Robin/g, (m) => `<mark>${m}</mark>`);
     // Reader posts you haven't read, per WordPress.com (`unseen` in the data), less what you've opened.
     const seen = (k) => (st.unseenAgain.has(k) ? false : st.seenPosts.has(k) || !POSTS[k].unseen);
@@ -111,8 +144,10 @@
 
     root.innerHTML = `
       <div class="sim" tabindex="0" aria-label="Interactive demo of Dispatch">
-        <div class="sim-menubar"><span class="apple"></span><b>Finder</b><span>File</span><span>Edit</span><span>View</span>
-          <span class="spacer"></span><button class="sim-w on" data-a="toggle" title="Dispatch">${I.dispatch}<span class="sim-wcount"></span></button><span>Tue 9:41</span></div>
+        <div class="sim-menubar"><span class="apple">${MB.apple}</span><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+          <span class="spacer"></span>
+          <button class="sim-w on" data-a="toggle" title="Dispatch">${I.dispatch}<span class="sim-wcount"></span></button>
+          <span class="st">${MB.battery}</span><span class="st">${MB.wifi}</span><span class="st">${MB.search}</span><span class="st">${MB.control}</span><span class="clock">${clockText()}</span></div>
         <div class="sim-panel">
           <div class="sim-detail" data-drift="detail"></div>
           <div class="sim-list" data-drift="list">
@@ -130,11 +165,10 @@
           ].map(([title, rows]) => `<div><i>${title}</i>${rows.map(([keys, what]) => `<p><span>${keys.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span>${what}</p>`).join("")}</div>`).join("")}</div>
         </div></div>
         </div>
-        <div class="sim-dock">${["#5ac8fa", "#ff9f0a", "#34c759", "#af52de", "#ff375f", "#8e8e93", "#3858e9", "#ffd60a"]
-          .map((c) => `<span style="--c:${c}"></span>`).join("")}<img class="app" src="${ICON}" alt=""></div>
+        <div class="sim-dock">${DOCK.map((a) => `<span class="i${DOCK_ON.includes(a) ? " run" : ""}"><img src="${IMG(`img/apps/${a}.webp`)}" alt=""></span>`).join("")}<span class="i app"><img class="app" src="${ICON}" alt=""></span><i class="sep"></i><span class="i"><img src="${IMG("img/apps/trash.webp")}" alt=""></span></div>
         <div class="sim-banner" data-a="openBanner"></div>
 
-        <div class="sim-switcher">${["#5ac8fa", "#ff9f0a", "#34c759", "#af52de"].map((c) => `<span style="--c:${c}"></span>`).join("")}<img class="on" src="${ICON}" alt=""><b>Dispatch</b></div>
+        <div class="sim-switcher">${DOCK_ON.map((a) => `<img src="${IMG(`img/apps/${a}.webp`)}" alt="">`).join("")}<img class="on" src="${ICON}" alt=""><b>Dispatch</b></div>
         <div class="sim-menu"></div>
         <div class="sim-card"></div>
         <div class="sim-key"></div>
@@ -225,7 +259,7 @@
       const count = (n, quiet) => (n ? `<span class="sim-badge ${quiet ? "quiet" : ""}">${n}</span>` : "");
       const opts = st.section === "notifications"
         ? [["all", "All"], ["unread", `Unread${count(unread)}`]]
-        : [["blogs", "Following"], ["p2s", "Automattic"], ["saved", `${I.markFill.replace("<svg", '<svg width="9" height="10"')} Saved${count(st.saved.size, true)}`]];
+        : [["blogs", "Following"], ...(FEEDS.p2s ? [["p2s", "Automattic"]] : []), ["saved", `${I.markFill.replace("<svg", '<svg width="9" height="10"')} Saved${count(st.saved.size, true)}`]];
       const cur = st.section === "notifications" ? st.filter : st.feed;
       box.innerHTML = `<div class="sim-pills"${dt("pills")}><div class="sim-pill-thumb"></div>${opts.map(([v, label], i) =>
         `<button class="sim-pill ${v === cur ? "on" : ""}" data-a="${st.section === "notifications" ? "filter" : "feed"}" data-v="${v}"${dt(`pill.${i}`)}>${label}</button>`).join("")}</div>
@@ -488,7 +522,7 @@
       // ←/→ walk every list in one row, across sections, as in the app: All, Unread, Following,
       // Automattic, Saved, Later.
       tab(d) {
-        const stops = ["n:all", "n:unread", "r:blogs", "r:p2s", "r:saved", "later"];
+        const stops = ["n:all", "n:unread", "r:blogs", ...(FEEDS.p2s ? ["r:p2s"] : []), "r:saved", "later"];
         const here = st.section === "notifications" ? `n:${st.filter}` : st.section === "reader" ? `r:${st.feed}` : "later";
         const next = stops[Math.min(Math.max(stops.indexOf(here) + d, 0), stops.length - 1)];
         if (next === here && !st.site) return;
@@ -609,7 +643,7 @@
       openLater(key) {
         const n = NOTES.find((x) => x.id === key);
         Object.assign(st, { section: n ? "notifications" : "reader", site: null, sel: null, commentsOpen: false });
-        if (!n) st.feed = FEEDS.p2s.includes(key) ? "p2s" : "blogs";
+        if (!n) st.feed = FEEDS.p2s?.includes(key) ? "p2s" : "blogs";
         A.select(key);
       },
       laterDone(key) { delete st.reminders[key]; renderHead(); renderFilters(); renderRows(); },
