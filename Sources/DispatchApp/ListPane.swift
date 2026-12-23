@@ -52,11 +52,9 @@ struct ListPane: View {
                     RefreshButton(updated: updatedAt).driftTag("btn.refresh")
                 }
             }
-            // In a window the traffic lights run past the thin rail, so the title starts after them.
-            .padding(.leading, c.mode == .detached ? 36 : 14)
+            .padding(.leading, 14)
             .padding(.trailing, 8)
-            .padding(.top, c.mode == .detached ? 4 : 0)
-            .frame(height: c.mode == .detached ? 52 : 48)
+            .frame(height: 48)
             .background(WindowDragArea { c.dragWindow(with: $0) })
 
             if hasFilters {

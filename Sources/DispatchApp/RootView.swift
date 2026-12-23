@@ -32,12 +32,25 @@ struct RootView: View {
                             .frame(width: c.detailWidth)
                     }
                 } else {
-                    NavRail().driftTag("rail").frame(width: c.railWidth)
-                    ListPane().driftTag("list").frame(width: c.listPaneWidth)
-                    Divider()
-                    DetailPane()
-                        .driftTag("detail")
-                        .frame(maxWidth: .infinity)
+                    // A window: a title bar strip across the top holds the traffic lights, so they
+                    // never spill over the thin rail's edge. Rail, list and reader start below it.
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                            .background(Color.primary.opacity(0.035))
+                            .background(WindowDragArea { c.dragWindow(with: $0) })
+                            .driftTag("titlebar")
+                        Divider().opacity(0.6)
+                        HStack(spacing: 0) {
+                            NavRail().driftTag("rail").frame(width: c.railWidth)
+                            ListPane().driftTag("list").frame(width: c.listPaneWidth)
+                            Divider()
+                            DetailPane()
+                                .driftTag("detail")
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

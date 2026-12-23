@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - Rail
 
 /// The five places down the left, with Settings (the gear) at the bottom. Icons alone, each with its
-/// name and shortcut as a tooltip, in the menu bar and in a window; a window leaves room at the top
-/// for the traffic lights. Notifications counts unread, Later counts reminders that are due.
+/// name and shortcut as a tooltip, in the menu bar and in a window (where it sits under the title bar
+/// strip that holds the traffic lights). Notifications counts unread, Later counts reminders that are due.
 struct NavRail: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var c: PanelController
@@ -12,7 +12,6 @@ struct NavRail: View {
 
     /// Words under the icons: off everywhere, the thin rail is the one rail.
     private let labels = false
-    private var inWindow: Bool { c.mode == .detached }
 
     var body: some View {
         VStack(spacing: labels ? 6 : 4) {
@@ -30,7 +29,7 @@ struct NavRail: View {
                 .driftTag("rail.settings")
                 .introGlow(c.introSpot == .chrome)
         }
-        .padding(.top, inWindow ? 40 : 10)
+        .padding(.top, 10)
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.primary.opacity(0.035))
