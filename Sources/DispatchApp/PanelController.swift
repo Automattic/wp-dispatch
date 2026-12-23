@@ -236,6 +236,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
         // Connecting swaps the setup form for the list; resize to fit. Sign-in finishes in the
         // browser (which hides the panel), so bring the panel back once it lands.
+        // Signed out before this was listening (a session that expired at launch): the last lists go too.
+        if store.token == nil { browse.reset() }
         store.$token.dropFirst().receive(on: RunLoop.main).sink { [weak self] token in
             guard let self else { return }
             if token == nil { self.forgetSubscriptions() }

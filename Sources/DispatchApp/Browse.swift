@@ -42,20 +42,25 @@ final class BrowseStore: ObservableObject {
     /// Nil: nothing is kept (tests, the website's demo).
     private let cacheURL: URL?
 
-    init(send: @escaping Send, cacheURL: URL? = nil) {
+    /// Whose lists these are (WordPress.com user ID), so one account never sees another's lists from disk.
+    /// Nil while it isn't known yet: nothing is read from disk or written to it then.
+    private let owner: () -> Int?
+
+    init(send: @escaping Send, cacheURL: URL? = nil, owner: @escaping () -> Int? = { nil }) {
         self.send = send
         self.cacheURL = cacheURL
+        self.owner = owner
     }
 
     convenience init(store: Store) {
         self.init(send: { [weak store] path, version, method, body in
             guard let store else { throw CancellationError() }
             return try await store.request(path, version: version, method: method, body: body)
-        }, cacheURL: Demo.isOn ? nil : Self.defaultCacheURL)
+        }, cacheURL: Demo.isOn ? nil : Self.defaultCacheURL, owner: { [weak store] in store?.userID })
     }
 
-    /// `~/Library/Caches/com.automattic.dispatch/browse.json`: only lists anyone can see on WordPress.com's
-    /// Discover, so a cache (which macOS may clear) is the right place for them.
+    /// `~/Library/Caches/com.automattic.dispatch/browse.json`. Recommendations and tags are the account's
+    /// own, so the file names its account and is read back only for that account, and sign-out removes it.
     nonisolated static var defaultCacheURL: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.automattic.dispatch")
@@ -66,7 +71,7 @@ final class BrowseStore: ObservableObject {
     func reset() {
         account += 1
         picks = nil; recommended = nil; topics = []; topic = nil; topicSites = [:]; failed = []; loadedAt = nil
-        if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) }
+        if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) } // and if it can't, `owner` still guards it
     }
 
     /// Shows the last lists from disk at once, then loads new ones: each list, the topics and what you follow
@@ -74,10 +79,12 @@ final class BrowseStore: ObservableObject {
     /// A list that fails while an older one is showing keeps the older one.
     /// Hides what `subs` says you follow. Sites you follow from Browse stay listed (as Following), because
     /// the lists aren't filtered again until Browse reloads. Without your list it can't tell what you follow,
-    /// so a section with nothing showing yet shows nothing and offers to try again.
+    /// so a section with nothing showing yet shows nothing and offers to try again, and rows from disk can't
+    /// be followed until it's known (`CandidateRow`).
     /// Cancelled (the view went away, as when typing in the palette): nothing more changes, and the next
     /// look loads again.
     func load(_ subs: SubscriptionStore, force: Bool = false) async {
+        guard !Task.isCancelled else { return }
         if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 600, picks != nil { return }
         let account = self.account
         if force { picks = nil; recommended = nil; topicSites = [:] }
@@ -89,45 +96,54 @@ final class BrowseStore: ObservableObject {
             return subs.loaded
         }
         let current = { account == self.account && !Task.isCancelled }
-        await withTaskGroup(of: Void.self) { group in
-            // WordPress.com takes about three times as long for all 40 picks as for the first 10, so the first
-            // 10 are asked for beside them and shown until the rest arrive, when nothing is showing yet.
-            group.addTask { @MainActor in
-                async let first = self.fetchPicks(10)
-                async let all = self.fetchPicks()
-                if let first = await first, await following.value, current(), self.picks == nil {
+        var allPicksIn = false
+        await withTaskCancellationHandler {
+            await withTaskGroup(of: Void.self) { group in
+                // WordPress.com takes about three times as long for all 40 picks as for the first 10, so the first
+                // 10 are asked for beside them and shown until the rest arrive, when nothing is showing yet.
+                group.addTask { @MainActor in
+                    guard let first = await self.fetchPicks(10), await following.value, current(),
+                          !allPicksIn, self.picks == nil else { return }
                     self.picks = self.hideFollowed(first, subs)
                 }
-                let found = await all
-                guard await following.value, current() else { return self.noList(.picks, current) }
-                if let found {
-                    self.picks = self.hideFollowed(found, subs)
-                    // A site already in Editor's picks isn't listed twice.
-                    let picked = Set(self.picks?.map(\.id) ?? [])
-                    self.recommended = self.recommended?.filter { !picked.contains($0.id) }
-                } else if self.picks == nil { self.picks = []; self.failed.insert(.picks) }
+                group.addTask { @MainActor in
+                    let found = await self.fetchPicks()
+                    guard await following.value, current() else { return self.noList(.picks, current) }
+                    if let found {
+                        allPicksIn = true
+                        self.picks = self.hideFollowed(found, subs)
+                        self.failed.remove(.picks)
+                        // A site already in Editor's picks isn't listed twice.
+                        let picked = Set(self.picks?.map(\.id) ?? [])
+                        self.recommended = self.recommended?.filter { !picked.contains($0.id) }
+                    } else if self.picks == nil { self.picks = []; self.failed.insert(.picks) }
+                }
+                group.addTask { @MainActor in
+                    let found = await self.fetchRecommended()
+                    guard await following.value, current() else { return self.noList(.recommended, current) }
+                    if let found {
+                        let picked = Set(self.picks?.map(\.id) ?? [])
+                        self.recommended = self.hideFollowed(found, subs).filter { !picked.contains($0.id) }
+                    } else if self.recommended == nil { self.recommended = []; self.failed.insert(.recommended) }
+                }
+                group.addTask { @MainActor in
+                    let found = await self.fetchTopics()
+                    guard await following.value, current() else { return self.noList(.topics, current) }
+                    if let found { self.topics = found }
+                    else if self.topics.isEmpty { self.failed.insert(.topics) }
+                    // The topic that was picked, if it's still offered; otherwise the first.
+                    let first = self.topic.flatMap { t in self.topics.first { $0 == t } } ?? self.topics.first
+                    self.topic = first
+                    guard let first else { return }
+                    // A topic's sites from disk stay while its new list loads.
+                    let sites = await self.fetchTopic(first.slug)
+                    guard current() else { return }
+                    if let sites { self.topicSites[first.slug] = self.hideFollowed(sites, subs) }
+                    else if self.topicSites[first.slug] == nil, self.topic == first { self.failed.insert(.topic) }
+                }
             }
-            group.addTask { @MainActor in
-                let found = await self.fetchRecommended()
-                guard await following.value, current() else { return self.noList(.recommended, current) }
-                if let found {
-                    let picked = Set(self.picks?.map(\.id) ?? [])
-                    self.recommended = self.hideFollowed(found, subs).filter { !picked.contains($0.id) }
-                } else if self.recommended == nil { self.recommended = []; self.failed.insert(.recommended) }
-            }
-            group.addTask { @MainActor in
-                let found = await self.fetchTopics()
-                guard await following.value, current() else { return self.noList(.topics, current) }
-                if let found { self.topics = found }
-                else if self.topics.isEmpty { self.failed.insert(.topics) }
-                guard let first = self.topic.flatMap({ t in self.topics.first { $0 == t } }) ?? self.topics.first else { return }
-                if self.topic == nil { self.topic = first }
-                // A topic's sites from disk stay while its new list loads.
-                let sites = await self.fetchTopic(first.slug)
-                guard current() else { return }
-                if let sites { self.topicSites[first.slug] = self.hideFollowed(sites, subs) }
-                else if self.topicSites[first.slug] == nil, self.topic == first { self.failed.insert(.topic) }
-            }
+        } onCancel: {
+            following.cancel()
         }
         guard current() else { return }
         if picks != nil || recommended != nil { loadedAt = Date() }
@@ -148,6 +164,7 @@ final class BrowseStore: ObservableObject {
     // MARK: Cache
 
     private struct Saved: Codable {
+        var owner: Int
         var picks: [SiteCandidate]?
         var recommended: [SiteCandidate]?
         var topics: [BrowseTopic]
@@ -157,8 +174,8 @@ final class BrowseStore: ObservableObject {
 
     /// The last lists from disk, minus anything you've followed since, if what you follow is known.
     private func restore(_ subs: SubscriptionStore) {
-        guard let cacheURL, let data = try? Data(contentsOf: cacheURL),
-              let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        guard let cacheURL, let owner = owner(), let data = try? Data(contentsOf: cacheURL),
+              let saved = try? JSONDecoder().decode(Saved.self, from: data), saved.owner == owner else { return }
         let hide: ([SiteCandidate]) -> [SiteCandidate] = { subs.loaded ? $0.filter { subs.subscription(for: $0) == nil } : $0 }
         picks = saved.picks.map(hide)
         recommended = saved.recommended.map(hide)
@@ -168,8 +185,8 @@ final class BrowseStore: ObservableObject {
     }
 
     private func save() {
-        guard let cacheURL, picks?.isEmpty == false || recommended?.isEmpty == false else { return }
-        let saved = Saved(picks: picks, recommended: recommended, topics: topics, topic: topic,
+        guard let cacheURL, let owner = owner(), picks?.isEmpty == false || recommended?.isEmpty == false else { return }
+        let saved = Saved(owner: owner, picks: picks, recommended: recommended, topics: topics, topic: topic,
                           topicSites: topic.flatMap { t in topicSites[t.slug].map { [t.slug: $0] } } ?? [:])
         guard let data = try? JSONEncoder().encode(saved) else { return }
         try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)

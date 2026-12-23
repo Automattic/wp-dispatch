@@ -246,7 +246,9 @@ struct CandidateRow: View {
                 }
                 Spacer(minLength: 4)
                 if action == nil || about {
+                    // Until your list is in (Browse's rows from disk), it can't say whether you follow it.
                     FollowButton(following: following, busy: busy) { toggle(following) }
+                        .disabled(!subs.loaded)
                 }
             }
         }

@@ -325,7 +325,7 @@ extension Screenshots {
         try? FileManager.default.removeItem(at: cache)
         try? await Task.sleep(for: .seconds(2))
         for round in 1...3 {
-            let subs = SubscriptionStore(send: send), browse = BrowseStore(send: send, cacheURL: cache)
+            let subs = SubscriptionStore(send: send), browse = BrowseStore(send: send, cacheURL: cache, owner: { [store = c.store] in store.userID })
             let start = Date()
             func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
             var seen: [String: Int] = [:]
