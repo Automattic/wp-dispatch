@@ -10,9 +10,17 @@ import WebKit
 /// gear menu and from Help in the menu bar. How the board and its triage work: docs/feedback.md.
 @MainActor
 enum Feedback {
-    /// The board's one public path. `DISPATCH_FEEDBACK_URL` points it elsewhere for testing.
-    nonisolated static let endpoint = URL(string: ProcessInfo.processInfo.environment["DISPATCH_FEEDBACK_URL"]
-        ?? "https://dispatch-feedback.space.fast/api/feedback")!
+    /// The board's one public path. Only a debug build can point it elsewhere (`DISPATCH_FEEDBACK_URL`),
+    /// so a release never sends the token anywhere else.
+    nonisolated static let endpoint: URL = {
+        #if DEBUG
+        if let s = ProcessInfo.processInfo.environment["DISPATCH_FEEDBACK_URL"], let url = URL(string: s) { return url }
+        #endif
+        return URL(string: "https://dispatch-feedback.space.fast/api/feedback")!
+    }()
+
+    /// The board's limit, kept in the form too.
+    nonisolated static let maxText = 5000
 
     private static var window: NSWindow?
 
@@ -23,9 +31,10 @@ enum Feedback {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let source = NSApp.windows
-            .filter { $0.isVisible && $0.alphaValue > 0 && $0.frame.width > 200 && $0.frame.height > 200 }
-            .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        // Dispatch itself: the menu bar panel, or the window it popped out into. Nothing else.
+        let source: NSWindow? = c.mode == .attached
+            ? NSApp.windows.first { $0 is Panel && $0.isVisible && $0.alphaValue > 0 }
+            : NSApp.windows.first { !($0 is Panel) && $0.isVisible && $0.canBecomeMain && $0.contentView != nil && $0.title != "Send Feedback" }
         let place = c.section.title + (c.mode == .detached ? ", in a window" : ", in the menu bar")
         let model = FeedbackForm.Model(store: c.store, place: place)
         if let source { Task { model.screenshot = await snapshot(source) } }
@@ -34,7 +43,11 @@ enum Feedback {
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Send Feedback"
         w.isReleasedWhenClosed = false
-        w.contentViewController = NSHostingController(rootView: FeedbackForm(model: model) { w.close() })
+        w.contentViewController = NSHostingController(rootView: FeedbackForm(model: model) { [weak w] in w?.close() })
+        // Closing drops the draft and the picture with it.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+            MainActor.assumeIsolated { window = nil }
+        }
         w.center()
         window = w
         NSApp.activate(ignoringOtherApps: true)
@@ -51,9 +64,15 @@ enum Feedback {
         view.cacheDisplay(in: view.bounds, to: rep)
         let size = view.bounds.size
         var webs: [(NSRect, NSImage)] = []
-        for web in webViews(in: view) where !web.isHidden && web.bounds.width > 0 {
-            if let shot = try? await web.takeSnapshot(configuration: nil) {
-                webs.append((web.convert(web.bounds, to: view), shot))
+        // Only the part of each web view that shows: hidden ones and the parts scrolled or clipped
+        // away are left out.
+        for web in webViews(in: view) where !web.isHiddenOrHasHiddenAncestor {
+            let visible = web.visibleRect
+            guard visible.width > 0, visible.height > 0 else { continue }
+            let config = WKSnapshotConfiguration()
+            config.rect = visible
+            if let shot = try? await web.takeSnapshot(configuration: config) {
+                webs.append((web.convert(visible, to: view), shot))
             }
         }
         let image = NSImage(size: size)
@@ -131,6 +150,7 @@ enum Feedback {
         struct Problem: Decodable { let error: String? }
         let said = (try? JSONDecoder().decode(Problem.self, from: data))?.error
         switch status {
+        case 503: return .failure(Failure(errorDescription: said ?? "Couldn't check your sign-in just now. Try again in a minute."))
         case 401: return .failure(Failure(errorDescription: said ?? "Sign in to Dispatch again, then send it."))
         case 422, 429: return .failure(Failure(errorDescription: said ?? "The board turned it down."))
         default: return .failure(Failure(errorDescription: "Couldn't send it (the board answered \(status)). Try again in a minute."))
@@ -174,7 +194,9 @@ struct FeedbackForm: View {
             self.place = place
         }
 
-        var canSend: Bool { !sending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var tooLong: Bool { trimmed.count > Feedback.maxText }
+        var canSend: Bool { !sending && !trimmed.isEmpty && !tooLong }
 
         func send() {
             guard canSend else { return }
@@ -257,6 +279,9 @@ struct FeedbackForm: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if model.tooLong {
+                Text("Keep it under 5,000 characters.").font(.system(size: 12)).foregroundStyle(.red)
+            }
             if let error = model.error {
                 Text(error).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
