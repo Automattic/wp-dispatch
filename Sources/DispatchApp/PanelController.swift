@@ -184,8 +184,22 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             guard let p = selectedPost else { return nil }
             if let origin = p.xpostOrigin { return origin }
             return p.isExternal ? nil : (p.site_ID, p.postID)
-        case .browse, .later: return nil // a site's page has no comments; Later opens items in their own place
+        case .browse:
+            // A site's page has no comments; a post opened from its Latest does.
+            guard showsPostDetail, let p = selectedPost else { return nil }
+            if let origin = p.xpostOrigin { return origin }
+            return p.isExternal ? nil : (p.site_ID, p.postID)
+        case .later: return nil // Later opens items in their own place
         }
+    }
+    /// The reader shows a post: in the Reader and Saved, or in Browse after opening one from a site's Latest.
+    var showsPostDetail: Bool { showsPosts || (section == .browse && selectedPostID != nil) }
+    /// Browse: the site page a post was opened from, for Back.
+    @Published private(set) var siteReturn: SiteCandidate?
+    func backToSite() {
+        guard let site = siteReturn else { return }
+        siteReturn = nil
+        showSitePage(site)
     }
     private var hasSelection: Bool { selectedID != nil || selectedPostID != nil || sitePage != nil }
 
@@ -555,6 +569,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func select(_ post: ReaderPost) {
+        siteReturn = section == .browse ? (sitePage ?? siteReturn) : nil
         sitePage = nil
         currentPost = post
         reader.setSeen(post, true)
@@ -869,6 +884,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case 53: // esc: keys sheet, then a single site's feed, then the reader, then the panel
             // A window always shows its reader pane, so there it's whether something is open in it.
             let reading = mode == .attached ? showDetail : hasSelection
+            if section == .browse, siteReturn != nil, selectedPostID != nil { backToSite(); return nil }
             if section == .reader, reader.isSiteFeed, !reading { reader.show(reader.previousFeed); return nil }
             if mode == .attached { showDetail ? closeDetail() : hidePanel() } else { closeDetail() }
             return nil
@@ -916,15 +932,15 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             else { openSelectedInBrowser() }
             return nil
         case "s":
-            guard showsPosts, let post = selectedPost else { return e }
+            guard showsPostDetail, let post = selectedPost else { return e }
             reader.toggleSave(post)
             return nil
         case "l":
-            guard showsPosts, let post = selectedPost, reader.canLike(post) else { return e }
+            guard showsPostDetail, let post = selectedPost, reader.canLike(post) else { return e }
             Task { await reader.toggleLike(post) }
             return nil
         case "u": // back to unread, or read again
-            if showsPosts, let post = selectedPost { reader.setSeen(post, !reader.isSeen(post)); return nil }
+            if showsPostDetail, let post = selectedPost { reader.setSeen(post, !reader.isSeen(post)); return nil }
             guard section == .notifications, let note = selectedNote else { return e }
             note.isUnread ? store.markRead(note) : store.markUnread(note)
             return nil
@@ -954,7 +970,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     private func remindMenu() {
         let target: ((Date) -> Void)?
         let id: String?
-        if showsPosts, let post = selectedPost {
+        if showsPostDetail, let post = selectedPost {
             target = { Reminders.shared.remind(post, at: $0) }; id = Reminder.id(post: post)
         } else if section == .notifications, let note = selectedNote {
             target = { Reminders.shared.remind(note, at: $0) }; id = Reminder.id(note: note)
