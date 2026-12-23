@@ -55,18 +55,27 @@ final class BrowseStore: ObservableObject {
     }
 
     /// Hides what `subs` says you follow, as the lists arrive. Sites you follow from Browse stay
-    /// listed (as Following), because the lists aren't filtered again until Browse reloads.
+    /// listed (as Following), because the lists aren't filtered again until Browse reloads. Without
+    /// your list it can't tell what you follow, so it shows nothing and offers to try again.
+    /// Cancelled (the view went away, as when typing in the palette): nothing changes, and the next
+    /// look loads again.
     func load(_ subs: SubscriptionStore, force: Bool = false) async {
         if !force, let loadedAt, Date().timeIntervalSince(loadedAt) < 600, picks != nil { return }
-        if !subs.loaded { await subs.load() }
         let account = self.account
+        if !subs.loaded { await subs.load() }
+        guard account == self.account, !Task.isCancelled else { return }
+        guard subs.loaded else {
+            picks = []; recommended = []; topics = []
+            failed = [.picks, .recommended, .topics]
+            return
+        }
         failed = []
         if force { picks = nil; recommended = nil; topicSites = [:] }
         async let p = fetchPicks()
         async let r = fetchRecommended()
         async let t = fetchTopics()
         let (picks, recommended, topics) = await (p, r, t)
-        guard account == self.account else { return }
+        guard account == self.account, !Task.isCancelled else { return }
         self.picks = picks.map { hideFollowed($0, subs) } ?? []
         if picks == nil { failed.insert(.picks) }
         // A site already in Editor's picks isn't listed twice.
@@ -87,7 +96,7 @@ final class BrowseStore: ObservableObject {
         recommended = nil
         failed.remove(.recommended)
         let found = await fetchRecommended()
-        guard account == self.account else { return }
+        guard account == self.account, !Task.isCancelled else { return }
         let picked = Set(picks?.map(\.id) ?? [])
         recommended = found.map { hideFollowed($0, subs).filter { !picked.contains($0.id) } } ?? []
         if found == nil { failed.insert(.recommended) }
@@ -99,7 +108,7 @@ final class BrowseStore: ObservableObject {
         guard topicSites[t.slug] == nil else { return }
         let account = self.account
         let found = await fetchTopic(t.slug)
-        guard account == self.account else { return }
+        guard account == self.account, !Task.isCancelled else { return }
         if let found { topicSites[t.slug] = hideFollowed(found, subs) }
         else if topic == t { failed.insert(.topic) }
     }

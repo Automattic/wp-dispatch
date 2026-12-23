@@ -824,9 +824,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
         switch e.keyCode {
         case 53: // esc: keys sheet, then a single site's feed, then the reader, then the panel
-            if browsing, !showDetail { browseOpen = false; return nil }
-            if section == .reader, followingOpen, !showDetail { followingOpen = false; return nil }
-            if section == .reader, reader.isSiteFeed, !showDetail { reader.show(reader.previousFeed); return nil }
+            // A window always shows its reader pane, so there it's whether something is open in it.
+            let reading = mode == .attached ? showDetail : hasSelection
+            if browsing, !reading { browseOpen = false; return nil }
+            if section == .reader, followingOpen, !reading { followingOpen = false; return nil }
+            if section == .reader, reader.isSiteFeed, !reading { reader.show(reader.previousFeed); return nil }
             if mode == .attached { showDetail ? closeDetail() : hidePanel() } else { closeDetail() }
             return nil
         case 48: // ⇥ / ⇧⇥: the next section

@@ -200,7 +200,12 @@ extension Screenshots {
                 let sub = try await c.subs.follow(site)
                 note("followed \(site.name) (sub \(sub.subID ?? 0)); Following now: \(c.subs.subscription(for: site) != nil); banner: \(c.subs.banner?.message ?? "none")")
                 await shot("a5-followed", after: 1.5)
-                if let banner = c.subs.banner { await c.subs.undo(banner) }
+                // Undo only this follow: the banner must still be for the subscription it made.
+                if let banner = c.subs.banner, case .unfollow(let made) = banner.undo, made.id == sub.id {
+                    await c.subs.undo(banner)
+                } else {
+                    note("the banner isn't this follow's any more: left \(site.name) followed (sub \(sub.subID ?? 0)); DISPATCH_TRY_CLEANUP can remove it")
+                }
                 await c.subs.load()
                 note("undo: still following \(c.subs.subscription(for: site) != nil); error: \(c.subs.error ?? "none")")
                 await shot("a6-undone", after: 1.5)

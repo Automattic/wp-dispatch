@@ -181,6 +181,44 @@ final class BrowseTests: XCTestCase {
         XCTAssertNil(BrowseStore.recommended(from: Data(json.utf8))?.first?.about)
     }
 
+    func testACancelledLoadChangesNothingAndTheNextOneLoads() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[]}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        var task: Task<Void, Never>?
+        api.during["freshly-pressed"] = { task?.cancel() } // the palette's field gets a letter
+        task = Task { await browse.load(subs) }
+        await task?.value
+        XCTAssertNil(browse.picks)
+        XCTAssertTrue(browse.failed.isEmpty, "a cancelled load isn't a failure")
+
+        await browse.load(subs) // the field is cleared: Browse shows again
+        XCTAssertEqual(browse.picks?.count, 2)
+        XCTAssertEqual(browse.recommended?.count, 2)
+    }
+
+    func testWithoutYourListItOffersNothingToFollow() async {
+        let api = FakeAPI()
+        api.failing = ["read/following/mine"]
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        XCTAssertEqual(browse.picks, [])
+        XCTAssertEqual(browse.failed, [.picks, .recommended, .topics])
+        XCTAssertFalse(api.calls.contains { $0.path.hasPrefix("freshly-pressed") })
+
+        api.failing = []
+        await browse.load(subs, force: true) // Try Again
+        XCTAssertEqual(browse.picks?.count, 2)
+    }
+
     func testSignOutDropsTheLastAccountsLists() async {
         let api = FakeAPI()
         api.answers["read/following/mine"] = followingZeldman
