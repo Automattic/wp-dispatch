@@ -202,8 +202,11 @@ final class ReaderStore: ObservableObject {
 
     // MARK: Feeds
 
-    func show(_ feed: Feed) {
-        if case .site = feed, !isSiteFeed { previousFeed = self.feed }
+    /// `from` says where Back goes from a site's feed, when it isn't the feed showing now (the Reader
+    /// coming back to a site's feed from Saved, which borrowed the list meanwhile).
+    func show(_ feed: Feed, from parent: Feed? = nil) {
+        if let parent { previousFeed = parent }
+        else if case .site = feed, !isSiteFeed { previousFeed = self.feed }
         self.feed = feed
         posts = cache[feed]?.posts ?? (feed == .saved ? saved : [])
         Task { await refresh() }
@@ -212,7 +215,8 @@ final class ReaderStore: ObservableObject {
     /// False until the current feed's first page arrives (so we show a spinner, not "No posts").
     var hasLoaded: Bool { cache[feed] != nil || (feed == .saved && !saved.isEmpty) }
 
-    var isSiteFeed: Bool { if case .site = feed { return true } else { return false } }
+    var isSiteFeed: Bool { isSiteFeed(feed) }
+    func isSiteFeed(_ feed: Feed) -> Bool { if case .site = feed { return true } else { return false } }
 
     func refresh() async {
         if sites.isEmpty { await loadSubscriptions() }
@@ -415,6 +419,9 @@ final class ReaderStore: ObservableObject {
     private var commentCache: [String: [PostComment]] = [:]
     /// Unsent comments by thread ("site-post"), so moving to another post doesn't lose one.
     var drafts: [String: String] = [:]
+    /// The comment an unsent reply answers, by thread, kept with its draft: the drawer is made anew when
+    /// the reader pane moves between the panel and a window, and a reply must stay a reply.
+    var replyTargets: [String: PostComment] = [:]
 
     /// Comments in thread order (each reply right after its parent), with depth for indenting.
     /// `fresh` skips the cache: threads keep growing, and a cached one is only a quick first look.

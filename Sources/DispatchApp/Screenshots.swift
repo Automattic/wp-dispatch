@@ -195,6 +195,10 @@ extension Screenshots {
             c.switchSection(.browse)
             c.showBrowse(.suggested)
             await shot("window-browse", window: true)
+            c.switchSection(.saved)
+            await shot("window-saved", window: true)
+            c.switchSection(.later)
+            await shot("window-later", window: true)
             if style != .palette {
                 c.showBrowse(.yours)
                 await shot("panel-browse-your-sites", after: 4)
@@ -202,6 +206,16 @@ extension Screenshots {
             }
         }
         c.switchSection(place)
+        // DISPATCH_TRY_RAIL_LIVE=1: then pops out into the real window for 8 seconds, so the traffic lights
+        // can be captured (`screencapture -l`, its number in window.txt), and puts it back.
+        if ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL_LIVE"] == "1" {
+            c.detach()
+            await wait(1)
+            let number = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.windowNumber ?? 0
+            try? "\(number)".write(to: dir.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            await wait(8)
+            c.attach(show: false)
+        }
     }
 
     /// `DISPATCH_TRY_BROWSE=<folder>`: opens Browse from all three ways to follow on the signed-in account

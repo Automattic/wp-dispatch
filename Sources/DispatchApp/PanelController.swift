@@ -120,6 +120,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     var showsPosts: Bool { section == .reader || section == .saved }
     /// The Reader feed to go back to from Saved, which borrows the Reader's list.
     private var readerFeed: ReaderStore.Feed = .blogs
+    /// And where Back went from it, when it was a single site's feed.
+    private var readerParent: ReaderStore.Feed = .blogs
     /// C: the ⌘N palette is open. It opens empty.
     @Published var paletteOpen = false {
         didSet { if paletteOpen && !oldValue { paletteQuery.text = "" } }
@@ -448,16 +450,20 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         paletteOpen = false
         // Saved and the Reader share the Reader's list: Saved shows `.saved`, and the Reader comes back
         // to the feed it was on (a single site's feed included).
-        if section == .reader { readerFeed = reader.feed }
+        if section == .reader { readerFeed = reader.feed; readerParent = reader.previousFeed }
+        var shown = false // `show` refreshes by itself
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
             section = new
             switch new {
-            case .saved: reader.show(.saved)
-            case .reader where reader.feed == .saved || reader.feed == .sites: reader.show(readerFeed == .saved ? .blogs : readerFeed)
+            case .saved:
+                reader.show(.saved); shown = true
+            case .reader where reader.feed == .saved || reader.feed == .sites:
+                let feed = readerFeed == .saved || readerFeed == .sites ? .blogs : readerFeed
+                reader.show(feed, from: reader.isSiteFeed(feed) ? readerParent : nil); shown = true
             default: break
             }
         }
-        if new == .reader { Task { await reader.refresh() } }
+        if new == .reader && !shown { Task { await reader.refresh() } }
     }
 
     /// ⌘1–⌘5 and the rail: the place at that spot.
@@ -808,7 +814,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // The traffic lights sit over the top of the rail, which leaves room for them. Close puts
         // Dispatch back in the menu bar (`windowShouldClose`).
         w.isReleasedWhenClosed = false
-        w.minSize = NSSize(width: windowUnitWidth + 1 + minDetailWidth, height: 360)
+        // Tall enough for the rail's five places and the gear, with words under them.
+        w.minSize = NSSize(width: windowUnitWidth + 1 + minDetailWidth, height: 440)
         w.delegate = self
         let bg = Self.background(rounded: false)
         w.contentView = bg

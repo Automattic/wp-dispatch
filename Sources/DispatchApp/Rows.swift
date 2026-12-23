@@ -202,7 +202,8 @@ struct PostRow: View {
                     Task { await reader.toggleLike(post) }
                 }
             }
-            Button("Show Only \(site)") { reader.show(.site(post.site_ID, isFeed: post.isExternal)) }
+            // Through the controller, so from Saved it opens in the Reader, with Back.
+            Button("Show Only \(site)") { c.openSite(post.site_ID, isFeed: post.isExternal, name: site) }
             Divider()
             Button("Open in Browser") {
                 if let s = post.URL, let url = URL(string: s) { openLink(url) }
