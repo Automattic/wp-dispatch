@@ -71,9 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .separator(),
             item("Check for Updates…", #selector(checkForUpdates), target: self),
             .separator(),
-            item("Open at Login", #selector(toggleLogin), target: self),
-            item("Show in Dock", #selector(toggleDock), target: self),
-            item("Open as a Window", #selector(toggleOpensAsWindow), target: self),
+            item("Settings…", #selector(openSettings), ",", target: self),
             .separator(),
             item("Hide Dispatch", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -107,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Keyboard Shortcuts", #selector(showKeys), "/", [.command], target: self),
         ]))
         let window = menu("Window", [
+            item("Close", #selector(NSWindow.performClose(_:)), "w"), // the Settings window; Dispatch's own window goes back to the menu bar
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
             .separator(),
@@ -124,9 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func checkForUpdates() { Updates.shared.checkForUpdates() }
-    @objc private func toggleDock() { controller?.showInDock.toggle() }
-    @objc private func toggleLogin() { controller?.opensAtLogin.toggle() }
-    @objc private func toggleOpensAsWindow() { controller?.opensAsWindow.toggle() }
+    @objc private func openSettings() { controller?.openSettings() }
     @objc private func putBack() { controller?.attach() }
     /// Go → a place, by its ⌘ number (the rail's order).
     @objc private func goPlace(_ sender: NSMenuItem) { Int(sender.keyEquivalent).map { controller?.switchSection(number: $0) } }
@@ -141,9 +138,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(toggleDock): item.state = controller?.showInDock == true ? .on : .off
-        case #selector(toggleLogin): item.state = controller?.opensAtLogin == true ? .on : .off
-        case #selector(toggleOpensAsWindow): item.state = controller?.opensAsWindow == true ? .on : .off
         case #selector(putBack): return controller?.mode == .detached
         default: break
         }

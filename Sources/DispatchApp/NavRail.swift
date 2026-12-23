@@ -125,7 +125,7 @@ struct RailButton: View {
     }
 }
 
-/// The gear at the bottom of the rail: what used to be the ⋯ menu, every item kept.
+/// The gear at the bottom of the rail: Settings… (⌘,) on top, then quick actions. Every setting is in the Settings window.
 struct SettingsMenu: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var c: PanelController
@@ -134,6 +134,9 @@ struct SettingsMenu: View {
 
     var body: some View {
         Menu {
+            Button("Settings…") { c.openSettings() }
+                .keyboardShortcut(",", modifiers: .command)
+            Divider()
             if c.mode == .attached {
                 Button("Pop Out into a Window") { c.detach() }
             } else {
@@ -143,30 +146,12 @@ struct SettingsMenu: View {
                 openLink(URL(string: c.section == .notifications
                     ? "https://wordpress.com/notifications" : "https://wordpress.com/reader")!)
             }
-            Divider()
-            Toggle("Open at Login", isOn: $c.opensAtLogin)
-            Toggle("Show in Dock", isOn: $c.showInDock)
-            Toggle("Open as a Window", isOn: $c.opensAsWindow)
-            Picker("Menu Bar Count", selection: $c.menuBarCount) {
-                ForEach(PanelController.MenuBarCount.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            Menu("Notify Me About") {
-                ForEach(Alerts.Kind.allCases, id: \.self) { kind in
-                    Toggle(kind.title, isOn: Binding(get: { Alerts.shared.isOn(kind) }, set: { Alerts.shared.set(kind, $0) }))
-                }
-            }
-            Picker("Subscriptions", selection: $c.subsStyle) {
-                ForEach(PanelController.SubsStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
             if c.subsStyle == .palette {
                 Button("Follow a Site… (⌘N)") { c.paletteOpen = true }
             }
             Divider()
-            Button("Show Introduction") { UserDefaults.standard.set(false, forKey: "introSeen") }
             Button("Send Feedback…") { Feedback.open(c) }
             Button("Keyboard Shortcuts") { c.showingKeys = true }
-            Button("Check for Updates…") { Updates.shared.checkForUpdates() }
-            Text("Dispatch \(Updates.shared.versionLabel)")
             Divider()
             Button("Sign Out") { store.signOut() }
             Button("Restart") { Updates.relaunch() }
@@ -187,7 +172,7 @@ struct SettingsMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Settings: window, alerts, account")
+        .help("Settings and more")
         .accessibilityLabel("Settings")
         .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hovering = h } }
     }
