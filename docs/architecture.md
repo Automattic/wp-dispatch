@@ -85,6 +85,18 @@ The SwiftUI views are split by place: `RootView.swift`, `ListPane.swift` (sectio
 - `ReaderPage.html(...)` renders posts and notes into one HTML template, with reading time and mention highlighting.
 - `HTMLView` is the `WKWebView` wrapper. It catches `wpn://site/<id>` links, which open a site's feed in the list, and sends every other link to the browser.
 
+## Following sites: `Subscriptions.swift`, `Following.swift`
+
+Three ways to manage what you follow, to try side by side. ⋯ → **Subscriptions** picks one (`PanelController.subsStyle`, saved as `subsStyle`) and takes effect at once:
+
+- **A · Following List** (default): the people button at the end of the Reader's filter row opens the sites you follow in place of the posts, Blogs then Automattic, with a bell per WordPress.com site and a right-click menu (Show Only, notify, email posts and how often, email comments, open, unfollow). The field at the top takes an address (looked up, shown as a card with Follow) or a name (filters your list and searches WordPress.com).
+- **B · Sites Tab**: a fourth pill, Sites, lists what you follow by newest post. A row opens the site's page in the reader pane: description, counts, Follow or Following, the three settings, and its latest posts. A pasted address opens the same page before you follow.
+- **C · Quick Follow (⌘N)**: a palette over any tab. Paste an address, Return follows, ⌘Return follows and opens it, ⌘⌫ unfollows one you follow; after a follow it shows the settings.
+
+`SubscriptionStore` makes the calls (the endpoints are listed at the top of `Subscriptions.swift`); `FollowQuery` is one direction's field (kept on the controller, so it survives switching away). Searching by name only finds WordPress.com sites well, so the address is the main way in. Notify and email settings exist only for WordPress.com sites; RSS feeds such as Daring Fireball have none. Icons: WordPress.com's site icon or the feed's image, then the icon the site's own page names, then `/favicon.ico`, then its blavatar; WordPress.com's default W counts as none, so those sites get a letter.
+
+`DISPATCH_TRY_SUBS=<folder> ~/Applications/Dispatch.app/Contents/MacOS/Dispatch` walks all three on the signed-in account and draws each step to PNGs (no screen needed). It follows `DISPATCH_TRY_ADDRESS` (daringfireball.net) and unfollows it again in each, and never touches a site you already follow; `DISPATCH_TRY_FOLLOW=0` only looks.
+
 ## Images
 
 Click an image in the reader (or a link straight to one) and it opens in macOS's Quick Look window, with the post's other images a ←/→ away. The page posts their URLs to the `image` script handler (`data-orig-file` first, then the largest `srcset` candidate); `ImagePreview` downloads them to a temporary folder (with the token on `*.wordpress.com`, as `MediaLoader` does), opens the clicked one as soon as it's in, and adds the rest as they arrive.

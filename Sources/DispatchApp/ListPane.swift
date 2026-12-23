@@ -71,11 +71,19 @@ struct ListPane: View {
             }
             switch c.section {
             case .notifications: NotificationList()
+            case .reader where c.subsStyle == .list && c.followingOpen: FollowingList(query: c.listQuery)
+            case .reader where c.subsStyle == .sites && reader.feed == .sites: SitesList(query: c.sitesQuery)
             case .reader: PostList()
             case .later: LaterList()
             }
             Introduction() // docked under the list, once
         }
+        .overlay {
+            if c.paletteOpen && c.subsStyle == .palette {
+                FollowPalette(query: c.paletteQuery).transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: c.paletteOpen)
     }
 }
 
@@ -96,6 +104,12 @@ struct MoreMenu: View {
             Toggle("Open at Login", isOn: $c.opensAtLogin)
             Toggle("Show in Dock", isOn: $c.showInDock)
             Toggle("Open as a Window", isOn: $c.opensAsWindow)
+            Picker("Subscriptions", selection: $c.subsStyle) {
+                ForEach(PanelController.SubsStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            if c.subsStyle == .palette {
+                Button("Follow a Site… (⌘N)") { c.paletteOpen = true }
+            }
             Picker("Menu Bar Count", selection: $c.menuBarCount) {
                 ForEach(PanelController.MenuBarCount.allCases, id: \.self) { Text($0.title).tag($0) }
             }
@@ -185,9 +199,12 @@ struct NotificationFilters: View {
 
 struct ReaderFilters: View {
     @EnvironmentObject var reader: ReaderStore
+    @EnvironmentObject var c: PanelController
 
     var body: some View {
-        if case .site(let id, _) = reader.feed {
+        if c.subsStyle == .list && c.followingOpen {
+            FollowingHeader()
+        } else if case .site(let id, _) = reader.feed {
             HStack(spacing: 8) {
                 Button { reader.show(reader.previousFeed) } label: {
                     Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
@@ -207,10 +224,15 @@ struct ReaderFilters: View {
                     .init("Following", ReaderStore.Feed.blogs),
                     .init("Automattic", .p2s),
                     .init("Saved", .saved, badge: reader.savedCount, symbol: "bookmark.fill", quietBadge: true),
-                ], selection: reader.feed) { reader.show($0) }
+                ] + (c.subsStyle == .sites ? [.init("Sites", .sites)] : []), selection: reader.feed) { reader.show($0) }
                 Spacer()
-                UpdatedStamp(date: reader.updatedAt)
+                if reader.feed != .sites { UpdatedStamp(date: reader.updatedAt) }
                 BackToTopButton()
+                if c.subsStyle == .list && !Demo.isOn { // the website's demo doesn't have it (yet)
+                    IconButton("person.2", help: "Sites you follow") {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { c.followingOpen = true }
+                    }
+                }
             }
         }
     }
