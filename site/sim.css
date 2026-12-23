@@ -104,23 +104,59 @@
   transition: width .34s cubic-bezier(.2,.9,.25,1), top .5s cubic-bezier(.2,.9,.25,1), height .5s cubic-bezier(.2,.9,.25,1), opacity .2s, transform .2s;
 }
 .sim-panel.wide { width: 921px; }
-/* Popped out: a window in the middle of the desk, clear of the menu bar and the Dock. */
-.sim-panel.window { top: 92px; height: 500px; border-radius: 12px; box-shadow: 0 0 0 0.5px rgba(0,0,0,.2), 0 24px 60px rgba(0,0,0,.3); }
+/* Popped out: a window in the middle of the desk, clear of the menu bar and the Dock.
+   Like the canvas's window: traffic lights over a Rail with words, the list, then the reader on the right. */
+.sim-panel.window, .sim-panel.window.wide { top: 92px; right: 30px; width: 940px; height: 500px; border-radius: 12px; box-shadow: 0 0 0 0.5px rgba(0,0,0,.2), 0 24px 60px rgba(0,0,0,.3); }
 .sim-panel.window .sim-handle { display: none; }
 .sim-panel.hidden { opacity: 0; transform: translateY(-6px); pointer-events: none; }
-.sim-list { position: absolute; top: 0; right: 0; width: 380px; height: 100%; display: flex; flex-direction: column; }
+.sim-list { position: absolute; top: 0; right: 0; width: 380px; height: 100%; display: flex; }
+.sim-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sim-detail {
   position: absolute; top: 0; right: 381px; width: 540px; height: 100%; display: flex; flex-direction: column;
   background: var(--s-reader); box-shadow: 1px 0 0 var(--s-line); /* the divider, outside the pane like the app's */
 }
+.sim-panel.window .sim-list { right: auto; left: 0; width: 448px; box-shadow: 1px 0 0 var(--s-line); }
+.sim-panel.window .sim-detail { right: 0; left: 449px; width: auto; box-shadow: none; }
+.sim-lights { display: none; position: absolute; z-index: 2; top: 18px; left: 20px; gap: 8px; }
+.sim-panel.window .sim-lights { display: flex; }
+.sim-lights .l { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+.sim-lights .close { background: #ff5f57; }
+.sim-lights .min { background: #febc2e; }
+.sim-lights .zoom { background: #28c840; }
+
+/* The Rail: an icon per place down the panel's edge, the gear at the bottom. */
+.sim-rail { flex: none; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; box-sizing: border-box; background: var(--s-fill); box-shadow: 1px 0 0 var(--s-line); }
+.sim-rail .spacer { flex: 1; }
+.sim-rail .r { position: relative; width: 34px; height: 34px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--s-muted); transition: background .12s, color .12s; }
+.sim-rail .r:hover { background: var(--s-fill-2); }
+.sim-rail .r.on { background: var(--s-accent-soft); color: var(--s-accent); }
+.sim-rail .ic { position: relative; display: flex; }
+.sim-rail svg { width: 18px; height: 18px; }
+.sim-rail .lbl { display: none; }
+.sim-rail .sim-badge { position: absolute; top: -7px; left: 9px; box-shadow: 0 0 0 2px var(--s-ring); }
+/* In a window: wider, a word under each icon, room at the top for the traffic lights. */
+.sim-panel.window .sim-rail { width: 88px; padding: 52px 0 12px; gap: 6px; }
+.sim-panel.window .sim-rail .r { width: 76px; height: 52px; gap: 4px; }
+.sim-panel.window .sim-rail svg { width: 20px; height: 20px; }
+.sim-panel.window .sim-rail .lbl { display: block; font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap; }
 
 /* List chrome */
-.sim-head { position: relative; height: 48px; display: flex; align-items: center; padding: 0 10px 0 16px; gap: 4px; flex: none; }
-.sim-tab { font-size: 15px; line-height: 19px; font-weight: 600; color: var(--s-faint); margin-right: 10px; display: flex; align-items: center; gap: 5px; }
-.sim-tab.on { color: var(--s-text); }
+.sim-head { position: relative; height: 48px; display: flex; align-items: center; padding: 0 8px 0 14px; gap: 4px; flex: none; }
+.sim-head .t { flex: 1; min-width: 0; font-size: 15px; line-height: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sim-badge { font-size: 10px; line-height: 13px; font-weight: 700; color: #fff; background: var(--s-accent); border-radius: 99px; padding: 1px 5px; font-variant-numeric: tabular-nums; }
-.sim-tab:not(.on) .sim-badge { opacity: .6; }
-.sim-head .spacer { flex: 1; }
+.sim-filters[hidden] { display: none; }
+.sim-btn { height: 24px; padding: 0 9px; border-radius: 7px; background: var(--s-control); box-shadow: 0 0 0 .5px var(--s-line), 0 .5px 1.5px rgba(0,0,0,.1); font-size: 12px; font-weight: 500; }
+.sim-btn[disabled] { opacity: .45; }
+/* Browse: sites to follow, then topics */
+.sim-group { padding: 10px 12px 4px; color: var(--s-muted); font-size: 12px; font-weight: 600; }
+.sim-browse { align-items: center; padding: 7px 12px; }
+.sim-browse .title { margin-top: 0; }
+.sim-browse .ex { margin-top: 1px; }
+.sim-follow { flex: none; height: 24px; padding: 0 11px; border-radius: 99px; background: var(--s-accent); color: #fff; font-size: 12px; font-weight: 600; transition: background .15s, color .15s; }
+.sim-follow.on { background: var(--s-fill-2); color: var(--s-muted); }
+.sim-topics { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px; }
+.sim-topics button { padding: 4px 10px; border-radius: 99px; background: var(--s-fill-2); color: var(--s-muted); font-weight: 500; }
+.sim-topics button:hover { background: var(--s-accent-soft); }
 .sim-icon { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--s-muted); transition: background .1s; }
 .sim-icon:hover { background: var(--s-fill-2); }
 .sim-updated + .sim-icon { margin-left: 4px; } /* that row's HStack spacing is 8, not 4 */
@@ -311,7 +347,7 @@
 
 /* Resize handle, key hints, toast, cursor */
 /* The grip stays centered under the list, even with the reader open. */
-.sim-handle { position: absolute; bottom: 5px; right: 172px; width: 36px; height: 4px; border-radius: 9px; background: var(--s-grip); }
+.sim-handle { position: absolute; bottom: 5px; right: 148px; width: 36px; height: 4px; border-radius: 9px; background: var(--s-grip); }
 
 /* ⋯ menu and hovercards */
 .sim-menu, .sim-card {
@@ -321,7 +357,9 @@
   opacity: 0; transform: scale(.97); pointer-events: none; transition: opacity .15s, transform .15s;
 }
 .sim-menu.show, .sim-card.show { opacity: 1; transform: none; pointer-events: auto; }
-.sim-menu { top: 72px; right: 50px; width: 200px; padding: 5px; font-size: 12.5px; transform-origin: top right; }
+.sim-menu { top: 72px; right: 50px; width: 220px; padding: 5px; font-size: 12.5px; transform-origin: bottom left; }
+.sim-menu kbd { float: right; font: inherit; color: var(--s-faint); }
+.sim-menu button:hover kbd { color: inherit; }
 .sim-menu.remind { width: 248px; transform-origin: top left; }
 /* ? : the shortcuts sheet (KeyboardHelp) */
 .sim-keys { position: absolute; z-index: 9; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .15s; }
@@ -334,7 +372,8 @@
 .sim-panel:not(.wide) .sim-keys p { white-space: normal; }
 .sim-keys i { display: block; font-style: normal; font-size: 12px; font-weight: 600; color: var(--s-muted); margin-bottom: 7px; }
 .sim-keys p { margin: 0 0 7px; display: flex; gap: 8px; align-items: center; font-size: 12px; white-space: nowrap; }
-.sim-keys p span { display: flex; gap: 3px; flex: none; width: 116px; }
+.sim-keys p span { display: flex; gap: 3px; flex: none; width: 116px; align-items: center; }
+.sim-keys p em { font-style: normal; color: var(--s-muted); margin: 0 2px; }
 .sim-keys kbd { font: 600 11px/20px -apple-system, sans-serif; min-width: 20px; padding: 0 5px; text-align: center; border-radius: 5px; background: var(--s-fill-2); box-shadow: inset 0 0 0 1px var(--s-line); }
 .sim-latercount { padding-left: 4px; color: var(--s-muted); font-size: 12px; font-weight: 500; }
 .sim-later .when { display: flex; color: var(--s-muted); font-size: 11px; font-weight: 500; line-height: 14px; }

@@ -7,7 +7,7 @@
 <meta name="description" content="A menu bar app for skimming your WordPress.com notifications and the blogs you follow.">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="sim.css?v=613786b86a">
+<link rel="stylesheet" href="sim.css?v=e9ba2d8541">
 <style>
   /* Borrowed from wordpress.studio's look (style only): warm neutrals and faint lines, quiet tight headings,
      each demo on a rounded surface, wide pages with space between sections instead of rules, plain pill buttons. */
@@ -167,7 +167,7 @@
     <div class="copy">
       <p class="kicker">Reminders</p>
       <h2>Read it now, act on it later.</h2>
-      <p>Set a reminder on any notification or post: in an hour, this evening, tomorrow morning. When it's time, a Mac notification brings it back, and one click picks up right where you left off. The Later tab keeps them all in one list.</p>
+      <p>Set a reminder on any notification or post: in an hour, this evening, tomorrow morning. When it's time, a Mac notification brings it back, and one click picks up right where you left off. Later, in the sidebar, keeps them all in one list.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="remind"></div>
@@ -178,7 +178,7 @@
     <div class="copy">
       <p class="kicker">Skimming</p>
       <h2>Get through the pile in a few minutes.</h2>
-      <p><kbd>j</kbd> and <kbd>k</kbd> move through a list, <kbd>←</kbd> and <kbd>→</kbd> walk from one list to the next, <kbd>Space</kbd> pages through a post, and <kbd>c</kbd>, <kbd>r</kbd> and <kbd>m</kbd> open comments, reply and set a reminder. Press <kbd>?</kbd> for the rest.</p>
+      <p><kbd>j</kbd> and <kbd>k</kbd> move through a list, <kbd>←</kbd> and <kbd>→</kbd> walk from one list to the next, <kbd>⌘1</kbd> to <kbd>⌘5</kbd> jump down the sidebar, <kbd>Space</kbd> pages through a post, and <kbd>c</kbd>, <kbd>r</kbd> and <kbd>m</kbd> open comments, reply and set a reminder. Press <kbd>?</kbd> for the rest.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="keys"></div>
@@ -189,18 +189,18 @@
     <div class="copy">
       <p class="kicker">Following</p>
       <h2>Catch up on the blogs you love.</h2>
-      <p>The sites you follow are one tab over, each post with its reading time up front. Like one with <kbd>l</kbd>, just as you would on WordPress.com.</p>
+      <p>The sites you follow are in the Reader, each post with its reading time up front. Like one with <kbd>l</kbd>, just as you would on WordPress.com. Browse suggests more to follow, and one click adds them to your Reader.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="reader"></div>
-      <figcaption class="sim-tour"><button class="sim-play" data-sim-play type="button" aria-label="Play"></button><span class="sim-caption" data-sim-caption>The blogs you follow, with reading times.</span></figcaption>
+      <figcaption class="sim-tour"><button class="sim-play" data-sim-play type="button" aria-label="Play"></button><span class="sim-caption" data-sim-caption>The blogs you follow, and more in Browse.</span></figcaption>
     </figure>
   </section>
   <section class="row" data-sim-row>
     <div class="copy">
       <p class="kicker">Saved</p>
       <h2>Save it now, read it whenever.</h2>
-      <p>Press <kbd>s</kbd> and the post goes on your WordPress.com saved list, the same one the web Reader keeps. Saved holds it until you have a minute.</p>
+      <p>Press <kbd>s</kbd> and the post goes on your WordPress.com saved list, the same one the web Reader keeps. Saved, in the sidebar, holds it until you have a minute.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="saved"></div>
@@ -224,12 +224,12 @@
     <div class="copy">
       <p class="kicker">P2s</p>
       <h2>Every P2 you follow, without the x-post echo.</h2>
-      <p>Your P2s get their own tab, under Automattic. An x-post shows up once, says where it came from and opens the original, so a release train posted to three P2s is one row, not three.</p>
+      <p>Your P2s have their own list in the Reader, under Automattic. An x-post shows up once, says where it came from and opens the original, so a release train posted to three P2s is one row, not three.</p>
       <p class="fine">Mentions from a P2 land in Notifications with your name highlighted, so you can answer before Thursday's crit.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="xposts" data-sim-still="xposts"></div>
-      <figcaption class="sim-tour"><span class="sim-caption">Click around. Try the other tabs, or press j and k.</span></figcaption>
+      <figcaption class="sim-tour"><span class="sim-caption">Click around. Try the sidebar, or press j and k.</span></figcaption>
     </figure>
   </section>
   <section class="row" data-sim-row>
@@ -248,8 +248,8 @@
     <div class="copy">
       <p class="kicker">Window</p>
       <h2>Rather have a window? Drag it off.</h2>
-      <p>Pull Dispatch away from the menu bar, or click its pop-out button, and it becomes a regular Mac window: in the Dock and ⌘-Tab, ready to resize or tile. Close it and it tucks back into the menu bar.</p>
-      <p class="fine">In the ⋯ menu, <strong>Open as a Window</strong> makes that the default, and <strong>Show in Dock</strong> keeps a Dock icon either way.</p>
+      <p>Pull Dispatch away from the menu bar, or choose <strong>Open as a Window</strong> from the gear at the bottom of its sidebar, and it becomes a regular Mac window: in the Dock and ⌘-Tab, ready to resize or tile. As a window, the sidebar names each place. Close it and it tucks back into the menu bar.</p>
+      <p class="fine">In the same menu, <strong>Show in Dock</strong> keeps a Dock icon either way.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="window"></div>
@@ -262,11 +262,11 @@
 
     <section class="install">
       <h2>Already have Dispatch?</h2>
-      <p>It checks for updates once a day, or choose Check for Updates… from its ⋯ menu.</p>
+      <p>It checks for updates once a day, or choose Check for Updates… from the gear at the bottom of its sidebar.</p>
     </section>
   </div>
 </main>
 <footer><a href="releases/">Release notes</a> · Dispatch isn't an official WordPress.com app. It signs in with your WordPress.com account and keeps your sign-in only on your Mac. Everyone in the demos is made up.</footer>
-<script src="sim.js?v=e5081d7ac2"></script>
+<script src="sim.js?v=1d56de4c04"></script>
 </body>
 </html>

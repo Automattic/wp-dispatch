@@ -51,7 +51,15 @@
     alarmFill: `<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="9" r="5.8"/><path d="M8 6.2V9l1.9 1.4" stroke="#fff" stroke-width="1.5" fill="none" stroke-linecap="round"/><path d="M2.6 3.6l2-1.6M13.4 3.6l-2-1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
     putBack: svg(`<rect x="1.5" y="1.5" width="13" height="13" rx="2.5"/><path d="M1.5 4.8h13M8 12V7.4M5.8 9.4 8 7.2l2.2 2.2"/>`),
     popout: svg(`<rect x="1.5" y="3.5" width="10" height="8" rx="1.5"/><path d="M4.5 1.5h8a2 2 0 0 1 2 2v6"/>`),
-      more: `<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>`,
+      // The Rail's places, as drawn on the Dispatch canvas (Lucide's bell, newspaper, compass, bookmark, alarm clock, settings).
+      rail: Object.fromEntries(Object.entries({
+        notifications: `<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>`,
+        reader: `<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>`,
+        browse: `<path d="m16.24 7.76-1.8 5.41a2 2 0 0 1-1.27 1.27L7.76 16.24l1.8-5.41a2 2 0 0 1 1.27-1.27z"/><circle cx="12" cy="12" r="10"/>`,
+        saved: `<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>`,
+        later: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>`,
+        settings: `<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>`,
+      }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`])),
       x: svg(`<path d="M4 4l8 8M12 4l-8 8"/>`),
       mark: svg(`<path d="M4 1.8h8v12.4l-4-2.8-4 2.8z"/>`),
       markFill: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 1.8h8v12.4l-4-2.8-4 2.8z"/></svg>`,
@@ -94,6 +102,9 @@
     const DOCK_ON = ["finder", "chrome", "messages", "slack"];
 
     const VERSION = "0.6.0"; // release.sh keeps this in step with the app
+    // The Rail's places, top to bottom, with their names and ⌘ shortcuts.
+    const PLACES = [["notifications", "Notifications"], ["reader", "Reader"], ["browse", "Browse"], ["saved", "Saved"], ["later", "Later"]];
+    const PLACE_TIPS = { notifications: "Notifications (⌘1)", reader: "Reader (⌘2)", browse: "Browse sites to follow (⌘3)", saved: "Saved posts (⌘4)", later: "Reminders (⌘5)" };
     const DESK_H = 690; // the desk (wallpaper, menu bar, panel and Dock) is 1000 wide; match .sim in sim.css
 
     // ---------------------------------------------------------------- made-up data
@@ -106,19 +117,24 @@
     const c = (id, who, text, ago, likes = 0, depth = 0) => ({ id, who, text, ago, likes, liked: false, depth });
 
     // ---------------------------------------------------------------- state
+    const FOLLOWING = Object.keys(S).filter((k) => k !== "orbit");
     const st = {
-      open: true, section: "notifications", filter: "all", feed: "blogs",
+      open: true, section: "notifications", filter: "all", feed: "blogs", browse: "suggested",
+      following: new Set(FOLLOWING),
       sel: null, commentsOpen: false, replyTo: null, draft: "", typing: false,
       site: null, // the Reader showing one site's posts (from a hovercard, or a post's site name)
-      menu: false, saved: new Set(), read: new Set(), unreadAgain: new Set(), seenPosts: new Set(), unseenAgain: new Set(), reminders: {}, // reminders: item key → "Tomorrow at 9:00 AM"
+      login: true, menu: false, saved: new Set(), read: new Set(), unreadAgain: new Set(), seenPosts: new Set(), unseenAgain: new Set(), reminders: {}, // reminders: item key → "Tomorrow at 9:00 AM"
     };
     const items = () => {
       if (st.section === "notifications") return NOTES.filter((n) => st.filter === "all" || isUnread(n));
       if (st.section === "later") return laterKeys();
+      if (st.section === "browse") return [];
+      if (st.section === "saved") return [...st.saved].reverse(); // newest save first, like WordPress.com
       if (st.site) return Object.keys(POSTS).filter((k) => POSTS[k].site === st.site && !POSTS[k].xpost);
-      if (st.feed === "saved") return [...st.saved].reverse(); // newest save first, like WordPress.com
-      return FEEDS[st.feed];
+      return st.feed === "blogs" ? FEEDS.blogs.filter((k) => st.following.has(POSTS[k].site)) : FEEDS[st.feed];
     };
+    // Reader and Saved both list posts; the reader pane treats them alike.
+    const isPosts = () => st.section === "reader" || st.section === "saved";
     const postFor = (item) => (st.section === "notifications" ? POSTS[item.post] : POSTS[item]);
     const keyOf = (item) => (typeof item === "string" ? item : item.id);
 
@@ -139,6 +155,9 @@
     const isUnread = (n) => (n.unread && !st.read.has(n.id)) || st.unreadAgain.has(n.id);
     const unreadCount = () => NOTES.filter(isUnread).length;
     const KIND = { comment: "#0a84ff", mention: "#ff9500", like: "#f5b000", follow: "#34c759" };
+    // Browse: Orbit Weekly is the one blog you don't follow yet, so Browse suggests it. Following it puts its posts in the Reader.
+    const BROWSE = [["Editor's picks", ["orbit", "slow"]], ["Recommended for you", ["kettle"]]];
+    const TOPICS = ["Food", "Art", "Books", "Travel", "Photography", "Writing", "Technology"];
 
     root.innerHTML = `
       <div class="sim" tabindex="0" aria-label="Interactive demo of Dispatch">
@@ -147,20 +166,24 @@
           <button class="sim-w on" data-a="toggle" title="Dispatch">${I.dispatch}<span class="sim-wcount"></span></button>
           <span class="st">${MB.battery}</span><span class="st">${MB.wifi}</span><span class="st">${MB.search}</span><span class="st">${MB.control}</span><span class="clock">${clockText()}</span></div>
         <div class="sim-panel">
+          <div class="sim-lights"><button class="l close" data-a="closeWindow" title="Close: back to the menu bar (⌘W)"></button><span class="l min"></span><span class="l zoom"></span></div>
           <div class="sim-detail" data-drift="detail"></div>
           <div class="sim-list" data-drift="list">
-            <div class="sim-head"></div>
-            <div class="sim-filters"></div>
-            <div class="sim-rows"><div class="sim-rows-inner"></div></div>
+            <nav class="sim-rail"></nav>
+            <div class="sim-col">
+              <div class="sim-head"></div>
+              <div class="sim-filters"></div>
+              <div class="sim-rows"><div class="sim-rows-inner"></div></div>
+            </div>
           </div>
           <div class="sim-handle" data-drift="grip"></div>
           <div class="sim-keys" data-a="keysHelp"><div class="card">
           <b>Keyboard Shortcuts</b>
           <div class="cols">${[
-            ["Lists", [["← →", "Previous or next list, across sections"], ["⇧← ⇧→", "Previous or next section"], ["⌘1 ⌘2 ⌘3", "Notifications, Reader, Later"], ["⇥ ⇧⇥", "Next or previous section"], ["↑ ↓", "Move through the list (or j, k)"], ["⌘↑", "Back to the top"], ["⌘R", "Refresh"], ["esc", "Back out: a site’s feed, the reader, the panel"]]],
+            ["Lists", [["← →", "Previous or next list, across sections"], ["⇧← ⇧→", "Previous or next section"], ["⌘1 to ⌘5", "Notifications, Reader, Browse, Saved, Later"], ["⇥ ⇧⇥", "Next or previous section"], ["↑ ↓", "Move through the list (or j, k)"], ["⌘↑", "Back to the top"], ["⌘R", "Refresh"], ["esc", "Back out: a site’s feed, the reader, the panel"]]],
             ["Reading", [["Space ⇧Space", "Page down or up"], ["l", "Like"], ["s", "Save"], ["m", "Remind me later"], ["o", "Open in the browser"], ["u", "Mark unread (or read)"], ["⌘+ ⌘−", "Bigger or smaller text (⌘0 resets)"], ["click", "An image, to open it in Quick Look"], ["c", "Comments"], ["f", "Comments full height"], ["r", "Reply"], ["⌘↩", "Send a comment"]]],
             ["Later", [["↑ ↓", "Highlight a reminder"], ["↩", "Open it"], ["⌫", "Done"]]],
-          ].map(([title, rows]) => `<div><i>${title}</i>${rows.map(([keys, what]) => `<p><span>${keys.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span>${what}</p>`).join("")}</div>`).join("")}</div>
+          ].map(([title, rows]) => `<div><i>${title}</i>${rows.map(([keys, what]) => `<p><span>${keys.split(" ").map((x) => (x === "to" ? `<em>to</em>` : `<kbd>${x}</kbd>`)).join("")}</span>${what}</p>`).join("")}</div>`).join("")}</div>
         </div></div>
         </div>
         <div class="sim-dock">${DOCK.map((a) => `<span class="i${DOCK_ON.includes(a) ? " run" : ""}"><img src="${IMG(`img/apps/${a}.webp`)}" alt=""></span>`).join("")}<span class="i app"><img class="app" src="${ICON}" alt=""></span><i class="sep"></i><span class="i"><picture><source srcset="${IMG("img/apps/trash-dark.webp")}" media="(prefers-color-scheme: dark)"><img src="${IMG("img/apps/trash.webp")}" alt=""></picture></span></div>
@@ -184,21 +207,18 @@
       const unread = unreadCount();
       const conversations = NOTES.filter((n) => isUnread(n) && (n.kind === "mention" || n.kind === "comment")).length;
       $(".sim-wcount").textContent = (st.count === "none" ? 0 : st.count === "conversations" ? conversations : unread) || "";
-      $(".sim-head").innerHTML = `
-        <button class="sim-tab ${st.section === "notifications" ? "on" : ""}" data-a="section" data-v="notifications"${dt("tab.notifications")}>Notifications${unread ? `<span class="sim-badge"${dt("badge.notifications")}>${unread}</span>` : ""}</button>
-        <button class="sim-tab ${st.section === "reader" ? "on" : ""}" data-a="section" data-v="reader"${dt("tab.reader")}>Reader</button>
-        ${(() => { const due = Object.values(st.reminders).filter((x) => x.due <= new Date()).length;
-          return `<button class="sim-tab ${st.section === "later" ? "on" : ""}" data-a="section" data-v="later"${dt("tab.later")}>Later${due ? `<span class="sim-badge">${due}</span>` : ""}</button>`; })()}
-        <span class="spacer"></span>
-        <button class="sim-icon" data-a="toast" data-v="Refreshed" title="Refresh (⌘R)"${dt("btn.refresh")}>${I.refresh}</button>
-        ${st.detached
-          ? `<button class="sim-icon" data-a="attach" title="Put back in the menu bar">${I.putBack}</button>`
-          : `<button class="sim-icon" data-a="detach" title="Pop out into a window (or drag the header)"${dt("btn.popout")}>${I.popout}</button>`}
-        <button class="sim-icon more ${st.menu ? "on" : ""}" data-a="menu" title="More"${dt("btn.more")}>${I.more}</button>
-        ${st.detached ? `<button class="sim-icon" data-a="closeWindow" title="Close (⌘W)">${I.x}</button>` : ""}`;
+      // The Rail: one place per icon, the gear at the bottom. In a window each icon gets its word under it.
+      const due = Object.values(st.reminders).filter((x) => x.due <= new Date()).length;
+      const badge = { notifications: unread, later: due };
+      $(".sim-rail").innerHTML = PLACES.map(([v, name]) =>
+        `<button class="r ${st.section === v ? "on" : ""}" data-a="section" data-v="${v}" title="${PLACE_TIPS[v]}"${dt(`rail.${v}`)}><span class="ic">${I.rail[v]}${badge[v] ? `<span class="sim-badge"${dt(`badge.${v}`)}>${badge[v]}</span>` : ""}</span><span class="lbl">${name}</span></button>`).join("")
+        + `<span class="spacer"></span><button class="r gear ${st.menu === true ? "on" : ""}" data-a="menu" title="Settings: window, alerts, account (⌘,)"${dt("rail.settings")}><span class="ic">${I.rail.settings}</span><span class="lbl">Settings</span></button>`;
+      const title = Object.fromEntries(PLACES)[st.section];
+      $(".sim-head").innerHTML = `<span class="t"${dt("title")}>${title}</span>
+        <button class="sim-icon" data-a="toast" data-v="Refreshed" title="Refresh (⌘R). Updated just now"${dt("btn.refresh")}>${I.refresh}</button>`;
     }
 
-    // The ⋯ menu, as in the app.
+    // The gear's menu, as in the app.
     // Remind Me's times, as in Reminders.choices: soon, later today, tomorrow, next week.
     function remindChoices(now = new Date()) {
       const at = (h, days = 0) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
@@ -217,6 +237,7 @@
     function renderMenu() {
       menu.classList.toggle("show", !!st.menu);
       menu.classList.toggle("remind", st.menu === "remind");
+      menu.classList.toggle("gear", st.menu === true);
       if (!st.menu) return;
       if (st.menu === "remind") {
         const s = selected(), set = s && st.reminders[keyOf(s.item)];
@@ -227,26 +248,32 @@
         if (r) { menu.style.left = (r.left - base.left) / st.scale - 4 + "px"; menu.style.top = (r.bottom - base.top) / st.scale + 4 + "px"; menu.style.right = "auto"; }
         return;
       }
-      menu.style.left = menu.style.top = menu.style.right = "";
-      const item = (label, tip) => `<button data-a="menuItem" data-v="${tip}">${label}</button>`;
-      const toggle = (key, label) => `<button class="check ${st[key] ? "on" : ""}" data-a="menuToggle" data-v="${key}">${label}</button>`;
-      menu.innerHTML = item("Open on WordPress.com", "Opens WordPress.com in your browser") + "<hr>"
-        + toggle("dock", "Show in Dock") + toggle("window", "Open as a Window")
+      const key = (k) => (k ? `<kbd>${k}</kbd>` : "");
+      const item = (label, tip, k) => `<button data-a="menuItem" data-v="${tip}">${label}${key(k)}</button>`;
+      const toggle = (name, label) => `<button class="check ${st[name] ? "on" : ""}" data-a="menuToggle" data-v="${name}">${label}</button>`;
+      menu.innerHTML = item("Settings…", "Opens Dispatch's settings", "⌘,")
+        + (st.detached ? "" : `<button data-a="detach">Open as a Window</button>`)
+        + item("Open on WordPress.com", "Opens WordPress.com in your browser") + "<hr>"
+        + toggle("login", "Open at Login") + toggle("dock", "Show in Dock")
         + `<div class="dim">Menu Bar Count</div>` + [["all", "All Unread"], ["conversations", "Mentions and Replies"], ["none", "Nothing"]]
           .map(([v, label]) => `<button class="check ${(st.count || "all") === v ? "on" : ""}" data-a="menuCount" data-v="${v}">${label}</button>`).join("") + "<hr>"
+        + `<button data-a="keysHelp">Keyboard Shortcuts${key("?")}</button>`
         + item("Check for Updates…", "You're on the latest version") + `<div class="dim">Dispatch ${VERSION}</div><hr>`
-        + item("Sign Out", "Signs out of WordPress.com") + item("Restart", "Restarts Dispatch") + item("Quit", "Quits Dispatch");
+        + item("Sign Out", "Signs out of WordPress.com") + item("Quit", "Quits Dispatch", "⌘Q");
+      // It opens up from the gear, at the bottom of the Rail.
+      const g = $(".sim-rail .gear"), base = sim.getBoundingClientRect(), r = g.getBoundingClientRect();
+      menu.style.right = "auto";
+      menu.style.left = (r.left - base.left) / st.scale + 4 + "px";
+      menu.style.top = (r.top - base.top) / st.scale - menu.offsetHeight - 4 + "px";
     }
 
     let thumb = null;
     function renderFilters() {
       const box = $(".sim-filters");
-      if (st.section === "later") {
-        const n = Object.keys(st.reminders).length;
-        box.innerHTML = `<span class="sim-latercount">${n === 0 ? "No reminders" : n === 1 ? "1 reminder, soonest first" : `${n} reminders, soonest first`}</span>`;
-        thumb = null;
-        return;
-      }
+      // Saved and Later are one list each, so they have no filters. So is the Reader, for anyone without P2s.
+      const none = st.section === "saved" || st.section === "later" || (st.section === "reader" && !st.site && !FEEDS.p2s);
+      box.hidden = none;
+      if (none) { box.innerHTML = ""; thumb = null; return; }
       if (st.section === "reader" && st.site) {
         box.innerHTML = `<div class="sim-sitebar"><button class="sim-back" data-a="siteBack" title="Back">${I.back}</button>
           ${siteIcon(st.site, "tiny")}<b>${esc(S[st.site].name)}</b></div>`;
@@ -255,15 +282,15 @@
       }
       const unread = unreadCount();
       const count = (n, quiet) => (n ? `<span class="sim-badge ${quiet ? "quiet" : ""}">${n}</span>` : "");
-      const opts = st.section === "notifications"
-        ? [["all", "All"], ["unread", `Unread${count(unread)}`]]
-        : [["blogs", "Following"], ...(FEEDS.p2s ? [["p2s", "Automattic"]] : []), ["saved", `${I.markFill.replace("<svg", '<svg width="9" height="10"')} Saved${count(st.saved.size, true)}`]];
-      const cur = st.section === "notifications" ? st.filter : st.feed;
+      const opts = st.section === "notifications" ? [["all", "All"], ["unread", `Unread${count(unread)}`]]
+        : st.section === "browse" ? [["suggested", "Suggested"], ["yours", "Your sites"]]
+        : [["blogs", "Blogs"], ["p2s", "Automattic"]];
+      const act = { notifications: "filter", browse: "browseTab", reader: "feed" }[st.section];
+      const cur = { notifications: st.filter, browse: st.browse, reader: st.feed }[st.section];
       box.innerHTML = `<div class="sim-pills"${dt("pills")}><div class="sim-pill-thumb"></div>${opts.map(([v, label], i) =>
-        `<button class="sim-pill ${v === cur ? "on" : ""}" data-a="${st.section === "notifications" ? "filter" : "feed"}" data-v="${v}"${dt(`pill.${i}`)}>${label}</button>`).join("")}</div>
+        `<button class="sim-pill ${v === cur ? "on" : ""}" data-a="${act}" data-v="${v}"${dt(`pill.${i}`)}>${label}</button>`).join("")}</div>
         <span class="spacer"></span>
-        <span class="sim-updated" title="Updated just now"${dt("updated")}>now</span>
-        ${st.section === "notifications" ? `<button class="sim-icon" data-a="markAll" title="Mark all as read"${dt("btn.markall")} ${unread ? "" : "disabled"}>${I.check}</button>` : ""}`;
+        ${st.section === "notifications" ? `<button class="sim-btn" data-a="markAll"${dt("btn.markall")} ${unread ? "" : "disabled"}>Mark All Read</button>` : ""}`;
       const on = box.querySelector(".sim-pill.on"), t = box.querySelector(".sim-pill-thumb");
       // Slide from where the thumb was, unless the pill set itself changed.
       if (thumb && thumb.section === st.section) { t.style.left = thumb.left + "px"; t.style.width = thumb.width + "px"; t.getBoundingClientRect(); }
@@ -331,12 +358,25 @@
           <div class="foot"${r("foot")}><span>${P[p.author][0]}</span><span>${p.read}</span>${p.views ? `<span class="sim-likes" title="${p.views} views">${I.signal}${p.views}</span>` : ""}${p.likes ? `<span class="sim-likes ${p.liked ? "liked" : ""}">${p.liked ? I.starFill : I.star}${p.likes}</span>` : ""}${p.comments.length ? `<span class="sim-likes">${I.comment.replace("<svg", '<svg class="cm"')}${p.comments.length}</span>` : ""}${saved}</div>
         </div></div>`;
     }
+    // Browse: sites to follow, by section, then topics. Your sites: everything you follow.
+    function browseRow(k, i) {
+      const on = st.following.has(k), x = S[k];
+      return `<div class="sim-row sim-browse"${dt(`row.${i}.box`)}>${siteIcon(k, "", dt(`row.${i}.icon`))}
+        <div class="main"><div class="title">${esc(x.name)}</div><div class="ex">${x.host}</div></div>
+        <button class="sim-follow ${on ? "on" : ""}" data-a="follow" data-v="${k}">${on ? "Following" : "+ Follow"}</button></div>`;
+    }
+    function browseHTML() {
+      if (st.browse === "yours") return [...st.following].map(browseRow).join("");
+      let i = 0;
+      return BROWSE.map(([head, sites]) => `<div class="sim-group">${head}</div>${sites.map((k) => browseRow(k, i++)).join("")}`).join("")
+        + `<div class="sim-group">By topic</div><div class="sim-topics">${TOPICS.map((t) => `<button data-a="toast" data-v="Sites about ${t.toLowerCase()}">${t}</button>`).join("")}</div>`;
+    }
     function renderRows(swap) {
       const list = items();
-      const html = list.length
+      const html = st.section === "browse" ? browseHTML() : list.length
         ? list.map((it, i) => (st.section === "notifications" ? noteRow(it, i) : st.section === "later" ? laterRow(it, i) : postRow(it, i))).join("")
         : `<div class="sim-placeholder" style="height:300px">${st.section === "later" ? "Nothing for later.<br>Use the alarm in the reader to be reminded about something."
-          : st.feed === "saved" ? "Nothing saved yet.<br>Press s on a post to save it." : "You're all caught up."}</div>`;
+          : st.section === "saved" ? "Nothing saved yet.<br>Press s on a post to save it." : "You're all caught up."}</div>`;
       if (!swap) { rows.innerHTML = html; return; }
       rows.classList.add("swap");
       setTimeout(() => { rows.innerHTML = html; rows.classList.remove("swap"); }, 140);
@@ -358,7 +398,7 @@
     function renderDetail() {
       const s = selected();
       if (!s) {
-        detail.innerHTML = `<div class="sim-placeholder">${I.dispatch}Pick something to read<small>${st.section === "reader"
+        detail.innerHTML = `<div class="sim-placeholder">${I.dispatch}Pick something to read<small>${isPosts()
           ? "↑ ↓ or j k to move · l to like · s to save · o to open" : "↑ ↓ or j k to move · o to open in browser"}</small></div>`;
         return;
       }
@@ -418,7 +458,7 @@
       const siteLink = (site, label = S[site].name) => `<a data-a="site" data-v="${site}" title="Read this site">${esc(label)}</a>`;
       const readTime = (words) => `${Math.max(1, Math.round(words / 230))} min read`;
       const page = (o) => ({ likers: [], body: [], ...o, read: readTime(o.body?.join(" ").split(/\s+/).length ?? 0) });
-      if (st.section === "reader") {
+      if (isPosts()) {
         const eyebrow = p.xpost ? `Cross-posted ${siteLink(p.xpost.from)} → ${siteLink(p.xpost.to)}` : siteLink(p.site);
         return { ...page({ eyebrow, title: p.title, author: p.author, host: S[p.site].host, ago: p.ago, body: p.body }) };
       }
@@ -445,7 +485,7 @@
       return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
     };
     function toolbar(s, p) {
-      const reader = st.section === "reader" && p;
+      const reader = isPosts() && p;
       return `<div class="sim-dhead">
         <button class="sim-icon" data-a="close" title="Close (esc)"${dt("detail.close")}>${I.x}</button>
         ${reader ? `<button class="sim-like ${p.liked ? "liked" : ""}" data-a="likePost" title="Like (l)"${dt("detail.like")}>${star(p)}${p.likes ? `<span>${p.likes}</span>` : ""}</button>
@@ -498,8 +538,6 @@
       $(".sim-w").classList.toggle("on", st.open && !st.detached);
       panel.classList.toggle("window", !!st.detached);
       $(".sim-dock").classList.toggle("running", !!(st.detached || st.dock));
-      // Like the app's status item: the W, then the unread count beside it.
-      renderHead();
       panel.classList.toggle("wide", st.sel !== null || !!st.detached); // a window always has room for the reader
       renderHead(); renderFilters(); renderRows(swapRows); renderDetail(); renderMenu();
       if (cardFor && !sim.contains(cardFor)) hideCard();
@@ -517,33 +555,38 @@
       section(v) { if (st.section === v) return; st.section = v; st.sel = null; st.commentsOpen = false; render(true); },
       filter(v) { st.filter = v; renderFilters(); renderRows(true); },
       feed(v) { st.feed = v; st.site = null; st.sel = null; render(true); },
-      // ←/→ walk every list in one row, across sections, as in the app: All, Unread, Following,
-      // Automattic, Saved, Later.
+      browseTab(v) { st.browse = v; renderFilters(); renderRows(true); },
+      follow(v) {
+        st.following.has(v) ? st.following.delete(v) : st.following.add(v);
+        renderRows(); hint(st.following.has(v) ? `Following ${esc(S[v].name)}` : `Unfollowed ${esc(S[v].name)}`, 1600);
+      },
+      // ←/→ walk every list in one row, down the Rail, as in the app: All, Unread, Blogs, Automattic,
+      // Browse, Saved, Later.
       tab(d) {
-        const stops = ["n:all", "n:unread", "r:blogs", ...(FEEDS.p2s ? ["r:p2s"] : []), "r:saved", "later"];
-        const here = st.section === "notifications" ? `n:${st.filter}` : st.section === "reader" ? `r:${st.feed}` : "later";
+        const stops = ["n:all", "n:unread", "r:blogs", ...(FEEDS.p2s ? ["r:p2s"] : []), "browse", "saved", "later"];
+        const here = st.section === "notifications" ? `n:${st.filter}` : st.section === "reader" ? `r:${st.feed}` : st.section;
         const next = stops[Math.min(Math.max(stops.indexOf(here) + d, 0), stops.length - 1)];
         if (next === here && !st.site) return;
         const [kind, v] = next.split(":");
         if (kind === "n") { if (st.section !== "notifications") A.section("notifications"); if (st.filter !== v) A.filter(v); }
         else if (kind === "r") { st.site = null; if (st.section !== "reader") { st.feed = v; A.section("reader"); } else A.feed(v); }
-        else A.section("later");
+        else A.section(kind);
       },
-      // ⇥ / ⇧⇥: the next section.
+      // ⇥ / ⇧⇥: the next place on the Rail.
       nextSection(d) {
-        const all = ["notifications", "reader", "later"];
-        A.section(all[(all.indexOf(st.section) + d + 3) % 3]);
+        const all = PLACES.map(([v]) => v), n = all.length;
+        A.section(all[(all.indexOf(st.section) + d + n) % n]);
       },
-      // ⇧←/⇧→: the next section, without wrapping.
+      // ⇧←/⇧→: the next place, without wrapping.
       jumpSection(d) {
-        const all = ["notifications", "reader", "later"], i = all.indexOf(st.section);
-        const next = all[Math.min(Math.max(i + d, 0), 2)];
+        const all = PLACES.map(([v]) => v), i = all.indexOf(st.section);
+        const next = all[Math.min(Math.max(i + d, 0), all.length - 1)];
         if (next !== st.section) A.section(next);
       },
       // u: a notification back to unread, or read again.
       unreadKey() {
         const s = selected();
-        if (st.section === "reader" && s) {
+        if (isPosts() && s) {
           if (seen(s.item)) { st.seenPosts.delete(s.item); st.unseenAgain.add(s.item); } else { st.seenPosts.add(s.item); st.unseenAgain.delete(s.item); }
           renderRows(); hint(seen(s.item) ? "Marked as read" : "Marked as unread"); return;
         }
@@ -574,7 +617,7 @@
         render();
       },
       move(d) {
-        const list = items(); if (!list.length || st.section === "later") return;
+        const list = items(); if (!list.length || st.section === "later" || st.section === "browse") return;
         const i = list.findIndex((it) => keyOf(it) === st.sel);
         const next = Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + Number(d)));
         A.select(keyOf(list[next]));
@@ -615,14 +658,14 @@
         renderDetail();
       },
       likePost() {
-        const s = selected(); const p = s && postFor(s.item); if (!p || st.section !== "reader") return;
+        const s = selected(); const p = s && postFor(s.item); if (!p || !isPosts()) return;
         p.liked = !p.liked; p.likes += p.liked ? 1 : -1; p.pop = p.liked ? "pop" : "unpop";
         renderRows(); renderDetail();
       },
       save() {
-        const s = selected(); if (!s || st.section !== "reader") return;
+        const s = selected(); if (!s || !isPosts()) return;
         st.saved.has(s.item) ? st.saved.delete(s.item) : st.saved.add(s.item);
-        hint(st.saved.has(s.item) ? "Saved" : "Removed from Saved"); renderFilters(); renderRows(); renderDetail();
+        hint(st.saved.has(s.item) ? "Saved" : "Removed from Saved"); renderRows(); renderDetail();
       },
       markAll() { NOTES.forEach((n) => st.read.add(n.id)); renderHead(); renderFilters(); renderRows(); hint("All caught up"); },
       // One site's posts: from a post's site name, or Read on its hovercard.
@@ -636,7 +679,7 @@
         const m = detail.querySelector(".sim-article mark"); if (!m) return;
         m.classList.remove("on"); m.getBoundingClientRect(); m.classList.add("on");
       },
-      menu() { st.menu = !st.menu; renderHead(); renderMenu(); },
+      menu() { st.menu = st.menu ? false : true; renderHead(); renderMenu(); },
       // Later: open the item where it lives (the reminder stays until Done), or mark it done.
       openLater(key) {
         const n = NOTES.find((x) => x.id === key);
@@ -667,13 +710,13 @@
           <span>${esc(p ? p.title : S[n.site].name)}</span><small>You asked to be reminded about this.</small></div><em>now</em>`;
         b.classList.add("show");
       },
-      openBanner(v) { A.banner(null); delete st.reminders[v]; if (st.sel !== v) A.select(v); else { renderRows(); renderDetail(); } },
+      openBanner(v) { A.banner(null); delete st.reminders[v]; A.openLater(v); },
       menuItem(v) { st.menu = false; renderHead(); renderMenu(); hint(v, 1800); },
       menuCount(v) { st.count = v; st.menu = false; render(); },
       menuToggle(v) {
-        st[v] = !st[v]; st.menu = false; renderHead(); renderMenu();
+        st[v] = !st[v]; st.menu = false; render();
         hint(v === "dock" ? (st.dock ? "Dispatch keeps a Dock icon" : "Dock icon only while it's a window")
-          : (st.window ? "Dispatch opens as a window" : "Dispatch opens in the menu bar"), 1800);
+          : (st.login ? "Dispatch opens when you log in" : "Dispatch waits until you open it"), 1800);
       },
       toast(v) { hideCard(); hint(v, 1800); },
     };
@@ -682,7 +725,7 @@
     sim.addEventListener("click", (e) => {
       const el = e.target.closest("[data-a]");
       if (e.isTrusted) stopTour();
-      if (st.menu && !["menu", "menuItem", "menuToggle", "remindMenu", "remindAt", "remindCancel"].includes(el?.dataset.a)) A.menu();
+      if (st.menu && !["menu", "menuItem", "menuToggle", "menuCount", "remindMenu", "remindAt", "remindCancel"].includes(el?.dataset.a)) { st.menu = false; renderHead(); renderMenu(); }
       if (!el) return;
       A[el.dataset.a](el.dataset.v);
     });
@@ -700,7 +743,7 @@
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (st.menu && e.key === "Escape") { A.menu(); e.preventDefault(); return; }
+      if (st.menu && e.key === "Escape") { st.menu = false; renderHead(); renderMenu(); e.preventDefault(); return; }
       const help = sim.querySelector(".sim-keys");
       if (help.classList.contains("show") && (e.key === "Escape" || e.key === "?")) { A.keysHelp(); e.preventDefault(); return; }
       const later = st.section === "later";
@@ -777,8 +820,10 @@
     // frame the shape of the whole screen: a close-up of the menu bar and list, then the camera
     // pulls back to the whole screen when the reader opens. Phones are too narrow for that wide shot, so their camera follows the action
     // instead: the list, then the reader.
-    const CAMERA = { list: { x: 570, y: 26, w: 420, h: 570 }, reader: { x: 30, y: 26, w: 560, h: 570 } };
-    const SHOT = { list: { x: 570, y: 0, w: 420, h: 520 }, panel: { x: 0, y: 0, w: 1000, h: DESK_H } };
+    const CAMERA = { list: { x: 570, y: 26, w: 420, h: 570 }, reader: { x: 30, y: 26, w: 560, h: 570 },
+      // Popped out, the window sits mid-desk: its Rail and list on the left, the reader on the right.
+      windowList: { x: 20, y: 84, w: 470, h: 516 }, windowReader: { x: 460, y: 84, w: 520, h: 516 } };
+    const SHOT = { list: { x: 570, y: 0, w: 420, h: 590 }, panel: { x: 0, y: 0, w: 1000, h: DESK_H } }; // the list shot reaches the Rail's gear
     function fit() {
       const width = root.clientWidth;
       let scale, x = 0, y = 0, h;
@@ -796,7 +841,8 @@
         st.view = { x: left, w };
       } else {
         // Centered on the list or reader; a stage with room to spare shows more desk, never past its edges.
-        const r = st.open && st.sel !== null ? CAMERA.reader : CAMERA.list;
+        const r = st.detached ? (st.sel !== null ? CAMERA.windowReader : CAMERA.windowList)
+          : st.open && st.sel !== null ? CAMERA.reader : CAMERA.list;
         scale = Math.min(1.1, width / r.w); h = r.h * scale;
         const w = width / scale, left = Math.min(Math.max(r.x + r.w / 2 - w / 2, 0), 1000 - w);
         x = -left * scale; y = -r.y * scale;
@@ -885,7 +931,8 @@
       for (let i = 1; i <= text.length; i++) { A.type(text.slice(0, i)); await sleep(32 + Math.random() * 40, t); }
     }
     function reset() {
-      Object.assign(st, { open: true, section: "notifications", filter: "all", feed: "blogs", site: null, menu: false, sel: null, commentsOpen: false, replyTo: null, draft: "", typing: false, detached: false });
+      Object.assign(st, { open: true, section: "notifications", filter: "all", feed: "blogs", browse: "suggested", site: null, menu: false, sel: null, commentsOpen: false, replyTo: null, draft: "", typing: false, detached: false });
+      st.following = new Set(FOLLOWING);
       hideCard(); A.switcher(false); A.banner(null); st.reminders = {}; st.laterHL = null;
       sim.querySelector(".sim-keys")?.classList.remove("show");
       st.read.clear(); st.saved.clear(); st.unreadAgain.clear(); st.seenPosts.clear(); st.unseenAgain.clear();
@@ -895,19 +942,21 @@
       render();
     }
     const rowSel = (v) => `.sim-row[data-v="${v}"]`;
+    const rail = (v) => `.sim-rail [data-v="${v}"]`;
+    const go = async (v, t) => { if (st.section !== v) await point(rail(v), t); };
 
     const CHAPTERS = {
       async notifications(t) {
         caption("Comments, likes, mentions and follows from WordPress.com, right in your menu bar.");
         if (!st.open) await point(".sim-w", t);
-        if (st.section !== "notifications") await point('.sim-tab[data-v="notifications"]', t);
+        await go("notifications", t);
         await sleep(1200, t);
         await point('.sim-pill[data-v="unread"]', t); await sleep(1400, t);
         await point('.sim-pill[data-v="all"]', t); await sleep(600, t);
       },
       async read(t) {
         caption("Click anything to read it right there. The reader slides out beside the list.");
-        if (st.section !== "notifications") await point('.sim-tab[data-v="notifications"]', t);
+        await go("notifications", t);
         await point(rowSel("n2"), t); await sleep(2200, t);
         caption("Mentions of you are highlighted, so you can spot why it landed in your lap.");
         await point(".sim-chip.me", t); await sleep(1800, t);
@@ -917,7 +966,7 @@
         if (st.sel === null) await point(rowSel("n1"), t);
         await key("j", t); await key("j", t); await key("k", t); await sleep(400, t);
         await key("Escape", t); await sleep(400, t);
-        caption("← and → walk every list, from Notifications through the Reader’s tabs to Later.");
+        caption("← and → walk every list, from Notifications down the sidebar to Saved and Later.");
         for (let i = 0; i < 4; i++) await key("ArrowRight", t);
         await sleep(600, t);
         caption("And ? shows them all.");
@@ -925,40 +974,50 @@
       },
       async reader(t) {
         caption("The Reader: the blogs you follow, with reading times so you know what you're getting into.");
-        await point('.sim-tab[data-v="reader"]', t); await sleep(900, t);
+        await go("reader", t); await sleep(900, t);
         await point(rowSel("waits"), t); await sleep(1500, t);
         caption("Like a post with a click (or l), the same as liking it on WordPress.com.");
-        await point('[data-a="likePost"]', t); await sleep(1600, t);
+        await point('[data-a="likePost"]', t); await sleep(1400, t);
+        await key("Escape", t);
+        caption("Browse suggests more. Follow one and its posts join your Reader.");
+        await go("browse", t); await sleep(1000, t);
+        await point('[data-a="follow"][data-v="orbit"]', t); await sleep(1200, t);
+        await go("reader", t); await sleep(700, t);
+        await point(rowSel("scopes"), t); await sleep(2000, t);
       },
       async saved(t) {
         st.saved.add("focaccia"); render(); // saved the other day, so the list isn't empty
         caption("Save a post with s, and it's on your WordPress.com saved list.");
-        await point('.sim-tab[data-v="reader"]', t); await sleep(800, t);
+        await go("reader", t); await sleep(800, t);
         await point(rowSel("sourdough"), t); await sleep(1300, t);
         await key("s", t); await sleep(700, t);
         caption("Saved keeps it until you have a minute, here or on the web.");
-        await point('.sim-pill[data-v="saved"]', t); await sleep(2400, t);
+        await go("saved", t); await sleep(2400, t);
       },
       async remind(t) {
         caption("Read it now, deal with it later: Remind Me brings it back when you're ready.");
-        if (st.section !== "notifications") await point('.sim-tab[data-v="notifications"]', t);
+        await go("notifications", t);
         await point(rowSel("n2"), t); await sleep(1400, t);
         await point('[data-a="remindMenu"]', t); await sleep(900, t);
         await point('[data-a="remindAt"][data-v="' + (remindChoices().length - 2) + '"]', t); await sleep(1300, t);
         caption("The row keeps a clock until then.");
         await point(".sim-clock", t, { click: false }); await sleep(1600, t);
+        caption("Later keeps every reminder in one list.");
+        await go("later", t); await sleep(2000, t);
         caption("When it's time, a notification brings it back. Click it to pick up where you left off.");
-        await key("Escape", t);
         hint("Tomorrow, 9:00 AM", 1400); await sleep(900, t);
         A.banner("n2"); await sleep(1800, t);
         await point(".sim-banner", t); await sleep(1800, t);
       },
       async window(t) {
         caption("Drag Dispatch off the menu bar and it becomes a window.");
-        await point(".sim-head .spacer", t, { click: false });
+        await point(".sim-head .t", t, { click: false });
         A.detach();
-        cy += 68; cursor.style.transform = `translate(${cx - 2}px, ${cy - 2}px)`; // carried along with the header
+        // Carried along with the title as the window lands mid-desk (see .sim-panel.window).
+        cx = 30 + 88 + 14 + 40; cy = 92 + 24; cursor.style.transform = `translate(${cx - 2}px, ${cy - 2}px)`;
         await sleep(1400, t);
+        caption("As a window, the sidebar spells out each place.");
+        await point(rail("reader"), t); await sleep(1200, t);
         caption("It's in the Dock and ⌘-Tab, like any other app.");
         await point(".sim-dock .app", t, { click: false }); await sleep(900, t);
         hint("<kbd>⌘</kbd><kbd>Tab</kbd>", 1500); A.switcher(true); await sleep(1700, t); A.switcher(false);
@@ -968,8 +1027,9 @@
       },
       async cards(t) {
         caption("Rest on a face or a site icon and a card tells you who they are.");
-        if (st.section !== "reader") await point('.sim-tab[data-v="reader"]', t);
-        if (st.site || st.feed !== "blogs") await point(st.site ? ".sim-back" : '.sim-pill[data-v="blogs"]', t);
+        if (st.site) await point(".sim-back", t);
+        await go("reader", t);
+        if (st.feed !== "blogs") await point('.sim-pill[data-v="blogs"]', t);
         const icon = sim.querySelector(`${rowSel("sourdough")} .sim-site`);
         await point(icon, t, { click: false }); showCard(icon); await sleep(2200, t);
         caption("Read shows just that site's posts.");
@@ -978,13 +1038,13 @@
       },
       async xposts(t) {
         caption("P2s live under Automattic. X-posts show where they came from and open the original post.");
-        if (st.section !== "reader") await point('.sim-tab[data-v="reader"]', t);
+        await go("reader", t);
         await point('.sim-pill[data-v="p2s"]', t); await sleep(900, t);
         await point(rowSel("train"), t); await sleep(2400, t);
       },
       async comments(t) {
         caption("Comments come along. Open the drawer for the whole thread.");
-        if (st.section !== "notifications") await point('.sim-tab[data-v="notifications"]', t);
+        await go("notifications", t);
         if (st.sel !== "n1") await point(rowSel("n1"), t);
         await sleep(1200, t);
         await point(".sim-chead", t); await sleep(1000, t);
