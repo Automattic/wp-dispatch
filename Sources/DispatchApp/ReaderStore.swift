@@ -233,6 +233,12 @@ final class ReaderStore: ObservableObject {
         }
     }
 
+    /// The Sites tab is gone (another way to follow was picked): don't show it or go back to it.
+    func forgetSites() {
+        if previousFeed == .sites { previousFeed = .blogs }
+        if feed == .sites { show(.blogs) }
+    }
+
     /// The Sites tab's list lives in `SubscriptionStore`; the controller hooks this up.
     var onSitesRefresh: () -> Void = {}
 

@@ -8,10 +8,18 @@ final class FakeAPI {
     var calls: [Call] = []
     var answers: [String: String] = [:]
     var failing: Set<String> = []
+    /// Runs while a request is "in flight", before it answers: to sign out or change something meanwhile.
+    var during: [String: () async -> Void] = [:]
+    var offline = false
 
     func send(_ path: String, _ version: String, _ method: String, _ body: Data?) async throws -> Data {
         let json = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         calls.append(Call(path: path, version: version, method: method, body: json))
+        if let hook = during.keys.sorted(by: { $0.count > $1.count }).first(where: { path.hasPrefix($0) }) {
+            let run = during.removeValue(forKey: hook)
+            await run?()
+        }
+        if offline { throw URLError(.notConnectedToInternet) }
         let key = answers.keys.sorted { $0.count > $1.count }.first { path.hasPrefix($0) }
         if let key, failing.contains(key) { throw APIError(message: "Nope.") }
         return Data((key.flatMap { answers[$0] } ?? "{}").utf8)
@@ -259,5 +267,89 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertTrue(IconFinder.isDefault(URL(string: "https://s0.wp.com/i/webclip.png")!))
         XCTAssertFalse(IconFinder.isDefault(URL(string: "https://i0.wp.com/zeldman.com/icon.png")!))
         XCTAssertFalse(IconFinder.isDefault(URL(string: "https://daringfireball.net/i/x.png")!))
+    }
+
+    func testAListThatArrivesAfterSignOutIsDropped() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingJSON
+        let subs = api.store()
+        api.during["read/following/mine?"] = { subs.reset() }
+        let shown = await subs.load()
+        XCTAssertFalse(shown)
+        XCTAssertTrue(subs.subs.isEmpty)
+        XCTAssertFalse(subs.loaded)
+    }
+
+    func testAListLoadedBeforeAChangeDoesNotUndoIt() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingJSON
+        let subs = api.store()
+        await subs.load()
+        let z = subs.subs.first { $0.blogID == 227043043 }!
+        // The reload was asked before the change and answers after it, with the old setting.
+        api.during["read/following/mine?"] = { await subs.setNotify(z, false) }
+        let shown = await subs.load()
+        XCTAssertFalse(shown)
+        XCTAssertFalse(subs.subs.first { $0.id == z.id }!.notifyPosts)
+    }
+
+    func testAnUnfinishedListIsAFailure() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = #"{"error":"unknown"}"#
+        let subs = api.store()
+        let shown = await subs.load()
+        XCTAssertFalse(shown)
+        XCTAssertFalse(subs.loaded)
+    }
+
+    func testAFailedUnfollowPutsBackOnlyItself() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingJSON
+        api.answers["read/following/mine/delete"] = #"{"subscribed":false}"#
+        let subs = api.store()
+        await subs.load()
+        let df = subs.subs.first { $0.name == "Daring Fireball" }!
+        let design = subs.subs.first { $0.name == "+design" }!
+        // While Daring Fireball's unfollow is out, +design's goes through; then Daring Fireball's fails.
+        api.during["read/following/mine/delete"] = {
+            await subs.unfollow(design)
+            api.failing = ["read/following/mine/delete"]
+        }
+        await subs.unfollow(df)
+        XCTAssertTrue(subs.subs.contains { $0.id == df.id })
+        XCTAssertFalse(subs.subs.contains { $0.id == design.id })
+    }
+
+    func testAFailedSettingTakesBackOnlyThatSetting() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingJSON
+        api.answers["read/sites/"] = "{}"
+        let subs = api.store()
+        await subs.load()
+        let z = subs.subs.first { $0.blogID == 227043043 }!
+        api.during["read/sites/"] = { await subs.setEmailComments(z, true); api.failing = ["read/sites/"] }
+        await subs.setNotify(z, false)
+        let now = subs.subs.first { $0.id == z.id }!
+        XCTAssertTrue(now.notifyPosts)    // its own change went back
+        XCTAssertTrue(now.emailComments)  // the other one stayed
+    }
+
+    func testOfflineLookupIsNotRememberedAsNoFeed() async {
+        let api = FakeAPI()
+        api.answers["read/feed?url="] = #"{"feeds":[{"subscribe_URL":"https://ma.tt/feed","feed_ID":"188407"}]}"#
+        api.answers["read/feed/188407"] = #"{"blog_ID":"1047865","name":"Matt Mullenweg","URL":"https://ma.tt"}"#
+        let subs = api.store()
+        api.offline = true
+        let first = await subs.lookup("ma.tt")
+        XCTAssertNil(first)
+        api.offline = false
+        let again = await subs.lookup("ma.tt")
+        XCTAssertEqual(again?.name, "Matt Mullenweg")
+    }
+
+    func testASuppliedDefaultIconCountsAsNone() async {
+        let subs = FakeAPI().store()
+        XCTAssertNil(subs.icon("https://s0.wp.com/i/webclip.png", host: "x.test"))
+        XCTAssertEqual(subs.icon("https://x.test/icon.png", host: "x.test"), "https://x.test/icon.png")
     }
 }

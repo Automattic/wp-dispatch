@@ -151,6 +151,10 @@ final class SubscriptionStore: ObservableObject {
     var onChange: () -> Void = {}
     private let send: Send
     private var lookups: [String: SiteCandidate?] = [:]
+    /// Bumped at sign-out: anything that started for the last account is dropped when it returns.
+    private var account = 0
+    /// Bumped by every change made here, so a list that was loading meanwhile doesn't overwrite it.
+    private var edits = 0
 
     init(send: @escaping Send) { self.send = send }
 
@@ -163,6 +167,7 @@ final class SubscriptionStore: ObservableObject {
 
     /// Signed out: nothing of the last account stays.
     func reset() {
+        account += 1
         subs = []
         loaded = false
         error = nil
@@ -184,26 +189,32 @@ final class SubscriptionStore: ObservableObject {
 
     // MARK: Reading
 
-    /// Every page of what you follow (200 a page).
-    func load() async {
-        struct Response: Decodable { let subscriptions: [Subscription]?; let total_subscriptions: Int? }
+    /// Every page of what you follow (200 a page, up to 2,000). True only when the whole list came back
+    /// and was shown: a failed or partial answer, or one overtaken by a change or a sign-out, is false.
+    @discardableResult
+    func load() async -> Bool {
+        struct Response: Decodable { let subscriptions: [Subscription]; let total_subscriptions: Int? }
+        let (account, edits) = (self.account, self.edits)
         isLoading = true
         defer { isLoading = false }
         var all: [Subscription] = []
+        var complete = false
         do {
             for page in 1...10 {
                 let data = try await send("read/following/mine?number=200&page=\(page)", "v1.2", "GET", nil)
-                let r = try JSONDecoder().decode(Response.self, from: data)
-                let got = r.subscriptions ?? []
-                all += got
-                if got.count < 200 || all.count >= (r.total_subscriptions ?? .max) { break }
+                let r = try JSONDecoder().decode(Response.self, from: data) // no list at all is an error, not none
+                all += r.subscriptions
+                if r.subscriptions.count < 200 || all.count >= (r.total_subscriptions ?? .max) { complete = true; break }
             }
-            subs = all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            loaded = true
-            error = nil
         } catch {
-            if !loaded { self.error = friendly(error) }
+            if account == self.account, !loaded { self.error = friendly(error) }
+            return false
         }
+        guard account == self.account, edits == self.edits else { return false }
+        subs = all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        loaded = true
+        error = nil
+        return complete
     }
 
     /// Whether what's typed is an address rather than a name: it has a dot and no spaces.
@@ -234,8 +245,11 @@ final class SubscriptionStore: ObservableObject {
             let feeds: [F]?
         }
         let query = url.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? url
+        let account = self.account
+        // Offline or cancelled isn't an answer: only remember "no feed" when WordPress.com said so.
         guard let data = try? await send("read/feed?url=\(query)", "v1.1", "GET", nil),
-              let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first,
+              !Task.isCancelled, account == self.account else { return nil }
+        guard let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first,
               let feedID = first.feed_ID.flatMap(Int.init) else {
             lookups[url] = .some(nil)
             return nil
@@ -244,7 +258,7 @@ final class SubscriptionStore: ObservableObject {
                                                      followURL: first.subscribe_URL ?? url)
         if c.followURL.isEmpty { c.followURL = first.subscribe_URL ?? url }
         c.latest = await latest(c)
-        lookups[url] = c
+        if account == self.account { lookups[url] = c }
         return c
     }
 
@@ -330,8 +344,10 @@ final class SubscriptionStore: ObservableObject {
 
     private func follow(url: String, fallback: Subscription) async throws -> Subscription {
         struct Response: Decodable { let subscribed: Bool?; let subscription: Subscription? }
+        let account = self.account
         let body = try JSONSerialization.data(withJSONObject: ["url": url])
         let data = try await send("read/following/mine/new", "v1.1", "POST", body)
+        guard account == self.account else { throw CancellationError() } // signed out meanwhile
         let r = try JSONDecoder().decode(Response.self, from: data)
         guard r.subscribed == true else { throw APIError(message: "WordPress.com didn’t follow it.") }
         var sub = r.subscription ?? fallback
@@ -339,6 +355,7 @@ final class SubscriptionStore: ObservableObject {
         if sub.icon == nil { sub.icon = fallback.icon }
         if sub.blogID == nil { sub.blogID = fallback.blogID }
         if sub.feedID == nil { sub.feedID = fallback.feedID }
+        edits += 1
         subs.removeAll { $0.id == sub.id }
         subs.append(sub)
         subs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -350,7 +367,8 @@ final class SubscriptionStore: ObservableObject {
 
     /// Takes it off the list right away; puts it back and says why if WordPress.com says no.
     func unfollow(_ sub: Subscription) async {
-        let before = subs
+        let account = self.account
+        edits += 1
         subs.removeAll { $0.id == sub.id }
         do {
             let fields: [String: Any] = sub.subID.map { ["sub_id": $0] } ?? ["url": sub.url]
@@ -359,11 +377,17 @@ final class SubscriptionStore: ObservableObject {
             guard (try? JSONDecoder().decode(Response.self, from: data))?.subscribed == false else {
                 throw APIError(message: "WordPress.com didn’t unfollow it.")
             }
+            guard account == self.account else { return }
             lookups = [:]
             banner = Banner(message: "Unfollowed \(sub.name).", undo: .follow(sub.url, name: sub.name))
             onChange()
         } catch {
-            subs = before
+            guard account == self.account else { return }
+            // Put back only this one: other follows and unfollows may have finished meanwhile.
+            if !subs.contains(where: { $0.id == sub.id }) {
+                subs.append(sub)
+                subs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            }
             self.error = "Couldn’t unfollow \(sub.name). " + friendly(error)
         }
     }
@@ -385,7 +409,7 @@ final class SubscriptionStore: ObservableObject {
     /// Mac and WordPress.com notifications for each new post.
     func setNotify(_ sub: Subscription, _ on: Bool) async {
         guard let blog = sub.blogID else { return }
-        await change(sub, { $0.notifyPosts = on }, what: on ? "turn on notifications" : "turn off notifications") {
+        await change(sub, { $0.notifyPosts = on }, undo: { [old = sub.notifyPosts] in $0.notifyPosts = old }, what: on ? "turn on notifications" : "turn off notifications") {
             _ = try await self.send("read/sites/\(blog)/notification-subscriptions/\(on ? "new" : "delete")", "wpcom/v2", "POST", Data("{}".utf8))
         }
     }
@@ -395,7 +419,8 @@ final class SubscriptionStore: ObservableObject {
         guard let blog = sub.blogID else { return }
         let action = frequency == nil ? "delete" : (sub.emailPosts ? "update" : "new")
         let body = frequency.map { ["delivery_frequency": $0.rawValue] } ?? [:]
-        await change(sub, { $0.emailPosts = frequency != nil; $0.emailFrequency = frequency }, what: "change post emails") {
+        await change(sub, { $0.emailPosts = frequency != nil; $0.emailFrequency = frequency },
+                     undo: { [posts = sub.emailPosts, f = sub.emailFrequency] in $0.emailPosts = posts; $0.emailFrequency = f }, what: "change post emails") {
             _ = try await self.send("read/site/\(blog)/post_email_subscriptions/\(action)", "v1.2", "POST",
                                     try JSONSerialization.data(withJSONObject: body))
         }
@@ -403,19 +428,21 @@ final class SubscriptionStore: ObservableObject {
 
     func setEmailComments(_ sub: Subscription, _ on: Bool) async {
         guard let blog = sub.blogID else { return }
-        await change(sub, { $0.emailComments = on }, what: "change comment emails") {
+        await change(sub, { $0.emailComments = on }, undo: { [old = sub.emailComments] in $0.emailComments = old }, what: "change comment emails") {
             _ = try await self.send("read/site/\(blog)/comment_email_subscriptions/\(on ? "new" : "delete")", "v1.2", "POST", Data("{}".utf8))
         }
     }
 
-    /// Shows the change at once and puts it back if the call fails.
-    private func change(_ sub: Subscription, _ edit: (inout Subscription) -> Void, what: String,
-                        call: () async throws -> Void) async {
+    /// Shows the change at once and, if the call fails, takes back only that setting.
+    private func change(_ sub: Subscription, _ edit: (inout Subscription) -> Void, undo: (inout Subscription) -> Void,
+                        what: String, call: () async throws -> Void) async {
         guard let i = subs.firstIndex(where: { $0.id == sub.id }) else { return }
-        let before = subs[i]
+        let account = self.account
+        edits += 1
         edit(&subs[i])
         do { try await call() } catch {
-            if let j = subs.firstIndex(where: { $0.id == sub.id }) { subs[j] = before }
+            guard account == self.account else { return }
+            if let j = subs.firstIndex(where: { $0.id == sub.id }) { undo(&subs[j]) }
             self.error = "Couldn’t \(what) for \(sub.name). " + friendly(error)
         }
     }
@@ -426,7 +453,7 @@ final class SubscriptionStore: ObservableObject {
     // exists does the row fall back to a letter.
 
     func icon(_ given: String?, host: String) -> String? {
-        if let given, !given.isEmpty { return given }
+        if let given, !given.isEmpty, !(URL(string: given).map(IconFinder.isDefault) ?? false) { return given }
         return foundIcons[host] ?? nil
     }
 

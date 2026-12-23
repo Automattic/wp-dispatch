@@ -91,11 +91,11 @@ Three ways to manage what you follow, to try side by side. ⋯ → **Subscriptio
 
 - **A · Following List** (default): the people button at the end of the Reader's filter row opens the sites you follow in place of the posts, Blogs then Automattic, with a bell per WordPress.com site and a right-click menu (Show Only, notify, email posts and how often, email comments, open, unfollow). The field at the top takes an address (looked up, shown as a card with Follow) or a name (filters your list and searches WordPress.com).
 - **B · Sites Tab**: a fourth pill, Sites, lists what you follow by newest post. A row opens the site's page in the reader pane: description, counts, Follow or Following, the three settings, and its latest posts. A pasted address opens the same page before you follow.
-- **C · Quick Follow (⌘N)**: a palette over any tab. Paste an address, Return follows, ⌘Return follows and opens it, ⌘⌫ unfollows one you follow; after a follow it shows the settings.
+- **C · Quick Follow (⌘N)**: a palette over any tab. Paste an address, Return follows, ⌘Return follows and opens it; Following unfollows, with Undo; after a follow it shows the settings.
 
 `SubscriptionStore` makes the calls (the endpoints are listed at the top of `Subscriptions.swift`); `FollowQuery` is one direction's field (kept on the controller, so it survives switching away). Searching by name only finds WordPress.com sites well, so the address is the main way in. Notify and email settings exist only for WordPress.com sites; RSS feeds such as Daring Fireball have none. Icons: WordPress.com's site icon or the feed's image, then the icon the site's own page names, then `/favicon.ico`, then its blavatar; WordPress.com's default W counts as none, so those sites get a letter.
 
-`DISPATCH_TRY_SUBS=<folder> ~/Applications/Dispatch.app/Contents/MacOS/Dispatch` walks all three on the signed-in account and draws each step to PNGs (no screen needed). It follows `DISPATCH_TRY_ADDRESS` (daringfireball.net) and unfollows it again in each, and never touches a site you already follow; `DISPATCH_TRY_FOLLOW=0` only looks.
+`DISPATCH_TRY_SUBS=<folder> ~/Applications/Dispatch.app/Contents/MacOS/Dispatch` walks all three on the signed-in account and draws each step to PNGs (no screen needed). By default it only looks. With `DISPATCH_TRY_FOLLOW=1` it follows `DISPATCH_TRY_ADDRESS` (daringfireball.net) in each and unfollows it again, only when your whole list loaded and doesn't have it, and only the subscription its own follow made.
 
 ## Images
 

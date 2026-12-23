@@ -105,7 +105,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             followingOpen = false
             paletteOpen = false
             if sitePage != nil { closeDetail() }
-            if subsStyle != .sites, reader.feed == .sites { reader.show(.blogs) }
+            if subsStyle != .sites { reader.forgetSites() }
         }
     }
     /// A: the Following list is showing in place of the Reader's posts.
@@ -217,7 +217,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // browser (which hides the panel), so bring the panel back once it lands.
         store.$token.dropFirst().receive(on: RunLoop.main).sink { [weak self] token in
             guard let self else { return }
-            if token == nil { self.subs.reset() }
+            if token == nil { self.forgetSubscriptions() }
             guard self.mode == .attached else { return }
             if self.panel.isVisible {
                 self.animate(self.panel, to: self.attachedFrame(), duration: 0.3)
@@ -458,6 +458,23 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         openDetail()
     }
 
+    /// Signed out: nothing typed, open or found for the last account stays on screen.
+    private func forgetSubscriptions() {
+        subs.reset()
+        for q in [listQuery, sitesQuery, paletteQuery] { q.reset() }
+        followingOpen = false
+        paletteOpen = false
+        sitePage = nil
+    }
+
+    /// B's list as it shows: filtered by a name typed in its field.
+    var visibleSites: [SiteCandidate] {
+        let q = sitesQuery.isAddress ? "" : sitesQuery.trimmed
+        return subs.byNewest
+            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.host.localizedCaseInsensitiveContains(q) }
+            .map(\.candidate)
+    }
+
     /// B: a site's page in the reader pane.
     func showSitePage(_ site: SiteCandidate) {
         selectedID = nil
@@ -540,7 +557,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .reader where followingOpen:
             return
         case .reader where reader.feed == .sites:
-            let list = subs.byNewest.map(\.candidate)
+            let list = visibleSites
             if let site = step(list, list.firstIndex { $0.id == sitePage?.id }) { showSitePage(site) }
         case .reader:
             let list = reader.posts

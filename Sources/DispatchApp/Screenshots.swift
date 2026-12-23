@@ -40,9 +40,10 @@ enum Screenshots {
 
 extension Screenshots {
     /// `DISPATCH_TRY_SUBS=<folder>`: walks all three ways to follow (⋯ → Subscriptions) on the signed-in
-    /// account and draws each step to `<folder>/<step>.png`, without the screen or a mouse. It follows
-    /// `DISPATCH_TRY_ADDRESS` (daringfireball.net) in each, then unfollows it again; if you already
-    /// follow it, it only looks and never unfollows. It ends on Following list, as the app starts.
+    /// account and draws each step to `<folder>/<step>.png`, without the screen or a mouse. Only with
+    /// `DISPATCH_TRY_FOLLOW=1` does it follow `DISPATCH_TRY_ADDRESS` (daringfireball.net) in each and
+    /// unfollow it again, and then only when the whole list loaded and doesn't have it already; it only
+    /// ever unfollows the subscription its own follow made. It ends on the Following list.
     static func trySubscriptions(_ c: PanelController, into dir: URL) async {
         let address = ProcessInfo.processInfo.environment["DISPATCH_TRY_ADDRESS"] ?? "daringfireball.net"
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -57,23 +58,35 @@ extension Screenshots {
         await wait(1.5)
         c.showPanel()
         c.switchSection(.reader)
-        await c.subs.load()
+        let complete = await c.subs.load()
+        // DISPATCH_TRY_CLEANUP=<subscription ID>: an earlier run stopped between its follow and unfollow.
+        // Removes that one subscription (by its ID, which only that run's follow made) and stops.
+        if let id = ProcessInfo.processInfo.environment["DISPATCH_TRY_CLEANUP"].flatMap(Int.init) {
+            if let left = c.subs.subs.first(where: { $0.subID == id }) {
+                await c.subs.unfollow(left)
+                await c.subs.load()
+                note("cleanup: unfollowed \(left.name) (sub \(id)); still listed: \(c.subs.subs.contains { $0.subID == id }); error: \(c.subs.error ?? "none")")
+            } else {
+                note("cleanup: sub \(id) isn't in the list (whole list: \(complete)), nothing to do")
+            }
+            return
+        }
         guard let site = await c.subs.lookup(address) else { note("no feed found for \(address)"); return }
         let already = c.subs.subscription(for: site) != nil
-        note("\(address): feed \(site.feedID ?? 0), \(c.subs.subs.count) sites followed, already following: \(already)")
+        let writes = ProcessInfo.processInfo.environment["DISPATCH_TRY_FOLLOW"] == "1" && complete && !already
+        note("\(address): feed \(site.feedID ?? 0), \(c.subs.subs.count) sites followed, whole list: \(complete), already following: \(already), will follow: \(writes)")
 
         /// The same call the Follow button makes, then the unfollow, unless it was followed before.
         func followThenUnfollow(_ step: String, show: () async -> Void) async {
-            guard !already else { note("\(step): already followed, so no follow or unfollow"); return }
-            // DISPATCH_TRY_FOLLOW=0: only look, for re-drawing without touching the account.
-            guard ProcessInfo.processInfo.environment["DISPATCH_TRY_FOLLOW"] != "0" else { await show(); return }
+            guard writes else { note("\(step): looked only, no follow or unfollow"); await show(); return }
             do {
                 let sub = try await c.subs.follow(site)
                 await c.subs.load()
-                let listed = c.subs.subscription(for: site) != nil
-                note("\(step): followed \(sub.name) (sub \(sub.subID ?? 0)); in the list from WordPress.com: \(listed)")
+                let mine = c.subs.subs.first { sub.subID != nil && $0.subID == sub.subID }
+                note("\(step): followed \(sub.name) (sub \(sub.subID ?? 0)); in the list from WordPress.com: \(mine != nil)")
                 await show()
-                if let s = c.subs.subscription(for: site) { await c.subs.unfollow(s) }
+                // Only the subscription this follow made, identified by its ID.
+                if let mine { await c.subs.unfollow(mine) } else { note("\(step): couldn't identify the new subscription, left it followed") }
                 await c.subs.load()
                 note("\(step): unfollowed; still listed: \(c.subs.subscription(for: site) != nil); error: \(c.subs.error ?? "none")")
                 c.subs.banner = nil

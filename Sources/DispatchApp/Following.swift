@@ -52,6 +52,11 @@ final class FollowQuery: ObservableObject {
     }
 
     func clear() { text = "" }
+
+    /// Signed out: an empty field and nothing found.
+    func reset() {
+        text = ""; candidate = nil; results = []; notFound = false; searching = false; followed = nil; ranFor = nil
+    }
 }
 
 // MARK: Shared pieces
@@ -97,7 +102,7 @@ struct FollowIcon: View {
     var body: some View {
         SiteIcon(url: subs.icon(icon, host: host), name: name, size: size)
             .id(subs.icon(icon, host: host) ?? "letter-\(host)") // AsyncImage won't reload when its URL changes
-            .task(id: host) { if icon == nil || icon?.isEmpty == true { await subs.findIcon(host: host, blogID: blogID) } }
+            .task(id: host) { if subs.icon(icon, host: host) == nil { await subs.findIcon(host: host, blogID: blogID) } }
     }
 }
 
@@ -709,17 +714,8 @@ struct FollowPalette: View {
                         guard press.modifiers.contains(.command) else { return .ignored }
                         followAndOpen(); return .handled
                     }
-                    .onKeyPress(.delete, phases: .down) { press in
-                        guard press.modifiers.contains(.command), let cand = query.candidate,
-                              let sub = subs.subscription(for: cand) else { return .ignored }
-                        Task { await subs.unfollow(sub) }
-                        return .handled
-                    }
                 content
-                if let error = subs.error {
-                    Text(error).font(.system(size: 12)).foregroundStyle(.orange)
-                        .padding(.horizontal, 14).padding(.bottom, 10)
-                }
+                SubsBanner().padding(.bottom, 10) // Undo after a follow or an unfollow, as in A and B
                 footer
             }
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.regularMaterial)
@@ -798,7 +794,6 @@ struct FollowPalette: View {
                     hint("esc", "Done")
                 } else {
                     hint("↩", "Open in Reader")
-                    hint("⌘⌫", "Unfollow")
                     hint("esc", "Close")
                 }
                 Spacer()
