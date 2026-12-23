@@ -78,22 +78,20 @@
       cursor: `<svg viewBox="0 0 18 24"><path d="M1.5 1.5v17.2l4.4-4.1 2.9 6.6 2.9-1.3-2.8-6.4h6.2z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
     };
 
-    // Menu bar status items, drawn after SF Symbols: battery, Wi-Fi, Spotlight, Control Center.
+    // Menu bar: the Apple menu and status items (battery, Wi-Fi, Spotlight, Control Center) are the real SF Symbols,
+    // rendered on a Mac into site/img/menubar and used as masks so they take the menu bar's text colour. Sizes in points.
+    const sym = (name, w, h) => `<i class="sym" style="--m:url(${IMG(`img/menubar/${name}.png`)});width:${w}px;height:${h}px"></i>`;
     const MB = {
-      apple: `<svg viewBox="0 0 14 17" fill="currentColor"><path d="M11.6 9c0-2 1.6-2.9 1.7-3-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7C3.4 4.5 2 5.3 1.3 6.6c-1.5 2.5-.4 6.3 1 8.4.7 1 1.5 2.1 2.6 2 1-.1 1.4-.7 2.7-.7 1.2 0 1.6.7 2.6.6 1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3 0 0-2.2-.8-2.2-3.6zM9.6 3c.6-.7.9-1.6.8-2.6-.8 0-1.8.5-2.4 1.2-.5.6-1 1.6-.9 2.5.9.1 1.9-.4 2.5-1.1z"/></svg>`,
-      battery: `<svg viewBox="0 0 27 13" fill="none"><rect x=".75" y=".75" width="22.5" height="11.5" rx="3.4" stroke="currentColor" stroke-opacity=".45" stroke-width="1.1"/><rect x="2.4" y="2.4" width="15.4" height="8.2" rx="1.9" fill="currentColor"/><path d="M24.6 4.4v4.2c.9-.3 1.4-1.1 1.4-2.1s-.5-1.8-1.4-2.1z" fill="currentColor" fill-opacity=".45"/></svg>`,
-      wifi: `<svg viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.2c2.3 0 4.4.9 6 2.4.2.2.5.2.7 0l.9-.9c.2-.2.2-.5 0-.7C13.6 1.1 10.9 0 8 0S2.4 1.1.4 3c-.2.2-.2.5 0 .7l.9.9c.2.2.5.2.7 0 1.6-1.5 3.7-2.4 6-2.4z"/><path d="M8 5.8c1.3 0 2.5.5 3.5 1.3.2.2.5.2.7 0l.9-.9c.2-.2.2-.5 0-.7C11.7 4.3 9.9 3.6 8 3.6s-3.7.7-5.1 1.9c-.2.2-.2.5 0 .7l.9.9c.2.2.5.2.7 0 1-.8 2.2-1.3 3.5-1.3z"/><path d="M10.2 8.6c.2-.2.2-.5 0-.7-.6-.5-1.4-.8-2.2-.8s-1.6.3-2.2.8c-.2.2-.2.5 0 .7l1.9 1.9c.2.2.5.2.7 0z"/></svg>`,
-      search: `<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5.8" cy="5.8" r="4.6"/><path d="M9.3 9.3 13 13"/></svg>`,
-      control: `<svg viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".8" y=".8" width="14.4" height="5" rx="2.5"/><circle cx="12.7" cy="3.3" r="1.5" fill="currentColor" stroke="none"/><rect x=".8" y="8.2" width="14.4" height="5" rx="2.5"/><circle cx="3.3" cy="10.7" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+      apple: sym("apple", 13, 16), battery: sym("battery", 22, 11), wifi: sym("wifi", 18, 13), search: sym("search", 16, 15), control: sym("control", 16, 14),
     };
     // The menu bar clock, as macOS shows it: "Wed Dec 23  9:41 AM", today's date and the visitor's time.
     function clockText(now = new Date()) {
       const day = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).replace(",", "");
       return `${day}\u2003${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
     }
-    // The Dock: made-up apps drawn like real Mac icons (site/img/apps). The ones with a dot are running.
-    const DOCK = ["files", "browser", "mail", "chat", "calendar", "notes", "music", "design", "terminal", "settings"];
-    const DOCK_ON = ["files", "browser", "chat", "design"];
+    // The Dock: the real apps' icons, taken from a Mac (site/img/apps, see site/CREDITS.md). The ones with a dot are running.
+    const DOCK = ["finder", "chrome", "mail", "messages", "slack", "notes"];
+    const DOCK_ON = ["finder", "chrome", "messages", "slack"];
 
     const VERSION = "0.6.0"; // release.sh keeps this in step with the app
     const DESK_H = 690; // the desk (wallpaper, menu bar, panel and Dock) is 1000 wide; match .sim in sim.css
@@ -165,7 +163,7 @@
           ].map(([title, rows]) => `<div><i>${title}</i>${rows.map(([keys, what]) => `<p><span>${keys.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span>${what}</p>`).join("")}</div>`).join("")}</div>
         </div></div>
         </div>
-        <div class="sim-dock">${DOCK.map((a) => `<span class="i${DOCK_ON.includes(a) ? " run" : ""}"><img src="${IMG(`img/apps/${a}.webp`)}" alt=""></span>`).join("")}<span class="i app"><img class="app" src="${ICON}" alt=""></span><i class="sep"></i><span class="i"><img src="${IMG("img/apps/trash.webp")}" alt=""></span></div>
+        <div class="sim-dock">${DOCK.map((a) => `<span class="i${DOCK_ON.includes(a) ? " run" : ""}"><img src="${IMG(`img/apps/${a}.webp`)}" alt=""></span>`).join("")}<span class="i app"><img class="app" src="${ICON}" alt=""></span><i class="sep"></i><span class="i"><picture><source srcset="${IMG("img/apps/trash-dark.webp")}" media="(prefers-color-scheme: dark)"><img src="${IMG("img/apps/trash.webp")}" alt=""></picture></span></div>
         <div class="sim-banner" data-a="openBanner"></div>
 
         <div class="sim-switcher">${DOCK_ON.map((a) => `<img src="${IMG(`img/apps/${a}.webp`)}" alt="">`).join("")}<img class="on" src="${ICON}" alt=""><b>Dispatch</b></div>
