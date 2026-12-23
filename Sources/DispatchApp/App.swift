@@ -113,6 +113,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         NSApp.windowsMenu = window.submenu
         main.addItem(window)
+        let help = menu("Help", [
+            item("Send Feedback…", #selector(sendFeedback), target: self),
+            item("Keyboard Shortcuts", #selector(showKeys), target: self),
+        ])
+        NSApp.helpMenu = help.submenu
+        main.addItem(help)
         return main
     }
 
@@ -124,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Go → a place, by its ⌘ number (the rail's order).
     @objc private func goPlace(_ sender: NSMenuItem) { Int(sender.keyEquivalent).map { controller?.switchSection(number: $0) } }
     @objc private func showKeys() { controller?.showingKeys = true }
+    @objc private func sendFeedback() { controller.map { Feedback.open($0) } }
     @objc private func refresh() { Task { await controller?.refreshCurrent() } }
     @objc private func zoomIn() { controller?.zoom(1) }
     @objc private func zoomOut() { controller?.zoom(-1) }

@@ -163,6 +163,7 @@ struct SettingsMenu: View {
             }
             Divider()
             Button("Show Introduction") { UserDefaults.standard.set(false, forKey: "introSeen") }
+            Button("Send Feedback…") { Feedback.open(c) }
             Button("Keyboard Shortcuts") { c.showingKeys = true }
             Button("Check for Updates…") { Updates.shared.checkForUpdates() }
             Text("Dispatch \(Updates.shared.versionLabel)")
