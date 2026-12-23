@@ -13,17 +13,21 @@ enum Screenshots {
             Task { await tryBrowse(controller, into: URL(fileURLWithPath: dir)) }
             return
         }
+        if let dir = ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL"] {
+            Task { await tryRail(controller, into: URL(fileURLWithPath: dir)) }
+            return
+        }
         guard let scene = ProcessInfo.processInfo.environment["DISPATCH_SCENE"] else { return }
         Task {
             try? await Task.sleep(for: .seconds(1))
             controller.showPanel()
             controller.switchSection(.reader)
             controller.reader.show(.blogs)
-            // The three ways to manage follows (⋯ → Subscriptions). These list sites you follow,
+            // The three ways to manage follows (gear → Subscriptions). These list sites you follow,
             // P2s included, so they're for checking a change locally, not for the website.
             switch scene {
-            case "following": controller.subsStyle = .list; controller.followingOpen = true; return
-            case "sites": controller.subsStyle = .sites; controller.reader.show(.sites); return
+            case "following": controller.subsStyle = .list; controller.switchSection(.browse); controller.showBrowse(.yours); return
+            case "sites": controller.subsStyle = .sites; controller.switchSection(.browse); controller.showBrowse(.yours); return
             case "palette": controller.subsStyle = .palette; controller.paletteOpen = true; return
             default: break
             }
@@ -43,7 +47,7 @@ enum Screenshots {
 }
 
 extension Screenshots {
-    /// `DISPATCH_TRY_SUBS=<folder>`: walks all three ways to follow (⋯ → Subscriptions) on the signed-in
+    /// `DISPATCH_TRY_SUBS=<folder>`: walks all three ways to follow (gear → Subscriptions) on the signed-in
     /// account and draws each step to `<folder>/<step>.png`, without the screen or a mouse. Only with
     /// `DISPATCH_TRY_FOLLOW=1` does it follow `DISPATCH_TRY_ADDRESS` (daringfireball.net) in each and
     /// unfollow it again, and then only when the whole list loaded and doesn't have it already; it only
@@ -103,7 +107,8 @@ extension Screenshots {
         c.subsStyle = .list
         c.reader.show(.blogs)
         await shot("a1-reader")
-        c.followingOpen = true
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("a2-following", after: 6) // icons found on the sites themselves take a moment
         c.listQuery.text = "zeldman"
         await shot("a3-search", after: 4)
@@ -115,9 +120,9 @@ extension Screenshots {
             note("A: \(s.name) notify \(s.notifyPosts) email \(s.emailFrequency?.rawValue ?? "off") comments \(s.emailComments)")
         }
 
-        // B: the Sites tab and a site's page.
+        // B: the Sites list (Browse → Your sites) and a site's page.
         c.subsStyle = .sites
-        c.reader.show(.sites)
+        c.showBrowse(.yours)
         await shot("b1-sites")
         if let first = c.subs.byNewest.first(where: \.hasSettings) {
             c.showSitePage(first.candidate)
@@ -150,10 +155,59 @@ extension Screenshots {
 }
 
 extension Screenshots {
+    /// `DISPATCH_TRY_RAIL=<folder>`: draws every place on the rail, in the menu bar panel and as a window,
+    /// light and dark, from the signed-in account, to `<folder>/<panel|window>-<place>-<light|dark>.png`.
+    /// Offscreen: nothing opens on screen. It only reads: the post it opens is one you've already seen,
+    /// so nothing is marked seen, and no notification is opened (that would mark it read).
+    static func tryRail(_ c: PanelController, into dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let place = c.section, style = c.subsStyle
+
+        await wait(1.5)
+        await c.store.refresh()
+        await c.subs.load()
+        await c.browse.load(c.subs)
+        for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let appearance = NSAppearance(named: look)
+            func shot(_ file: String, window: Bool = false, after s: Double = 2.5) async {
+                await wait(s)
+                await c.snapshot(to: dir.appendingPathComponent("\(file)-\(name).png"), height: window ? nil : 620,
+                                 asWindow: window, appearance: appearance)
+            }
+            for section in PanelController.Section.allCases {
+                c.switchSection(section)
+                if section == .browse { c.showBrowse(.suggested) }
+                if section == .reader { c.reader.show(.blogs) }
+                await shot("panel-\(section.rawValue)")
+            }
+            c.switchSection(.reader)
+            c.reader.show(.blogs)
+            await wait(3)
+            if let post = c.reader.posts.first(where: { c.reader.isSeen($0) && !$0.isXPost }) {
+                c.select(post)
+                await shot("panel-reader-post", after: 4)
+                await shot("window-reader-post", window: true, after: 0.5)
+                c.closeDetail()
+            }
+            c.switchSection(.notifications)
+            await shot("window-notifications", window: true)
+            c.switchSection(.browse)
+            c.showBrowse(.suggested)
+            await shot("window-browse", window: true)
+            if style != .palette {
+                c.showBrowse(.yours)
+                await shot("panel-browse-your-sites", after: 4)
+                c.showBrowse(.suggested)
+            }
+        }
+        c.switchSection(place)
+    }
+
     /// `DISPATCH_TRY_BROWSE=<folder>`: opens Browse from all three ways to follow on the signed-in account
     /// and draws each to `<folder>/<step>.png`. It only looks, unless `DISPATCH_TRY_FOLLOW=1`: then it
     /// follows the first recommended site, with Browse's own Follow call, and Undoes it straight away,
-    /// only when your whole list loaded and doesn't have it. ⋯ → Subscriptions is put back as it was.
+    /// only when your whole list loaded and doesn't have it. gear → Subscriptions is put back as it was.
     static func tryBrowse(_ c: PanelController, into dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log: [String] = []
@@ -176,12 +230,12 @@ extension Screenshots {
             note("\(title): \(sites.prefix(8).map(\.name)); with an icon from WordPress.com: \(sites.filter { $0.icon != nil }.count) of \(sites.count); followed shown: \(sites.filter { c.subs.subscription(for: $0) != nil }.count)")
         }
 
-        // A: Following list → Browse.
+        // A: Browse → Your sites, then Suggested.
         c.subsStyle = .list
-        c.reader.show(.blogs)
-        c.followingOpen = true
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("a1-following", after: 2)
-        c.browseOpen = true
+        c.showBrowse(.suggested)
         await shot("a2-browse", after: 6) // icons found on the sites themselves take a moment
         await c.snapshot(to: dir.appendingPathComponent("a2-browse-all.png"), height: 2000)
         if let t = c.browse.topics.dropFirst(2).first {
@@ -212,11 +266,12 @@ extension Screenshots {
             } catch { note("follow failed: \(error.localizedDescription)") }
         }
 
-        // B: Sites tab → Browse.
+        // B: Browse → Your sites, then Suggested.
         c.subsStyle = .sites
-        c.reader.show(.sites)
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("b1-sites", after: 2)
-        c.browseOpen = true
+        c.showBrowse(.suggested)
         await shot("b2-browse")
 
         // C: ⌘N palette, nothing typed, over Notifications.

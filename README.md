@@ -13,11 +13,11 @@ A macOS menu bar app for skimming WordPress.com. Your notifications and the Read
 - **Hovercards.** Rest the pointer on an avatar (notifications, comments, the article byline, likers) for a person's Gravatar profile, or on a site icon for the site, with Read and Visit buttons.
 - **Reader pane.** Clean typography, an estimated reading time, and highlighting of mentions of you.
 - **Comments.** When closed, the drawer shows a horizontal strip of avatars and chat bubbles. When open, it becomes a threaded list where you can like comments, reply to them, or comment on the post.
-- **Mac notifications.** Mentions and replies pop up as banners you can reply to, mark read or put off for an hour. ⋯ → Notify Me About picks the kinds.
-- **Reminders.** Remind Me (the alarm in the reader, or right-click a row) brings a notification or post back later as a banner. The Later tab lists them all, soonest first.
-- **Panel.** Drag the bottom edge to resize. Drag the header to tear it off into a resizable window, which sits in the Dock and ⌘-Tab like any app. In ⋯, **Open as a Window** starts it that way, and **Show in Dock** keeps a Dock icon in the menu bar too.
+- **Mac notifications.** Mentions and replies pop up as banners you can reply to, mark read or put off for an hour. The gear → Notify Me About picks the kinds.
+- **Reminders.** Remind Me (the alarm in the reader, or right-click a row) brings a notification or post back later as a banner. Later, on the rail, lists them all, soonest first.
+- **Panel.** Drag the bottom edge to resize. Drag the title (or gear → Pop Out into a Window) to tear it off into a resizable window, which sits in the Dock and ⌘-Tab like any app. In the gear menu, **Open as a Window** starts it that way, and **Show in Dock** keeps a Dock icon in the menu bar too.
 - **Keyboard.** `←`/`→` walk every list (Notifications, the Reader's tabs, Later), `↑`/`↓` or `j`/`k` move within one, `Space` pages a post, `c`/`f`/`r` work its comments, `l` likes, `s` saves, `m` sets a reminder, `o` opens in the browser, `u` marks unread, `⌘+`/`⌘−` change the text size, and `⌘R` refreshes, and `esc` backs out. `?` shows them all.
-- **Updates.** Dispatch checks for updates once a day, or on demand from ⋯ → Check for Updates…
+- **Updates.** Dispatch checks for updates once a day, or on demand from the gear → Check for Updates…
 
 ## Quick start
 

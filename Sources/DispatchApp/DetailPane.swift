@@ -12,7 +12,7 @@ struct DetailPane: View {
                 if c.mode == .attached {
                     IconButton("xmark", help: "Close reader (esc)") { c.closeDetail() }.driftTag("detail.close")
                 }
-                if c.section == .reader, let post = c.selectedPost {
+                if c.showsPosts, let post = c.selectedPost {
                     if reader.canLike(post) {
                         LikeButton(state: reader.likeState(post)) { Task { await reader.toggleLike(post) } }
                             .driftTag("detail.like")
@@ -24,7 +24,7 @@ struct DetailPane: View {
                                tint: reader.isSaved(post) ? .accentColor : nil) { reader.toggleSave(post) }
                         .driftTag("detail.save")
                 }
-                if c.section == .reader, let post = c.selectedPost {
+                if c.showsPosts, let post = c.selectedPost {
                     RemindMenu(id: Reminder.id(post: post)) { Reminders.shared.remind(post, at: $0) }
                 } else if c.section == .notifications, let note = c.selectedNote {
                     RemindMenu(id: Reminder.id(note: note)) { Reminders.shared.remind(note, at: $0) }
@@ -57,12 +57,12 @@ struct DetailPane: View {
             Group {
                 if c.section == .notifications, let note = c.selectedNote {
                     WebContent(id: "n\(note.id)", baseURL: note.url) { await c.store.page(for: note) }
-                } else if c.section == .reader, let post = c.selectedPost {
+                } else if c.showsPosts, let post = c.selectedPost {
                     WebContent(id: post.id, baseURL: post.URL) { await reader.page(for: post) }
-                } else if c.section == .reader, let site = c.sitePage {
+                } else if let site = c.sitePage {
                     SitePage(candidate: site).id(site.id)
                 } else {
-                    ReaderPlaceholder(reader: c.section == .reader)
+                    ReaderPlaceholder(reader: c.showsPosts)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

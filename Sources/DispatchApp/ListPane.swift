@@ -2,67 +2,75 @@ import SwiftUI
 
 // MARK: - List pane
 
+/// Beside the rail: the place's name as a title with refresh, the place's own filters, then its list.
 struct ListPane: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var reader: ReaderStore
+    @EnvironmentObject var browse: BrowseStore
+    @EnvironmentObject var subs: SubscriptionStore
     @EnvironmentObject var c: PanelController
 
     private var loading: Bool {
         switch c.section {
         case .notifications: store.isLoading
-        case .reader: reader.isLoading
+        case .reader, .saved: reader.isLoading
+        case .browse: c.browseShows == .yours ? subs.isLoading : false
         case .later: false
+        }
+    }
+
+    /// When the list last came back, for the refresh button's tooltip.
+    private var updatedAt: Date? {
+        switch c.section {
+        case .notifications: store.updatedAt
+        case .reader, .saved: reader.updatedAt
+        case .browse, .later: nil
+        }
+    }
+
+    /// Saved and Later have nothing to filter: their title sits straight over the list.
+    private var hasFilters: Bool {
+        switch c.section {
+        case .notifications, .reader: true
+        case .browse: c.subsStyle != .palette
+        case .saved, .later: false
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            // Row 1: which app, plus window chrome.
+            // The place's name, and refresh. Drag it to pop the panel out into a window.
             HStack(spacing: 4) {
-                SectionTab("Notifications", badge: store.unreadCount, on: c.section == .notifications) {
-                    c.switchSection(.notifications)
-                }
-                .driftTag("tab.notifications")
-                .introGlow(c.introSpot == .tabs)
-                SectionTab("Reader", on: c.section == .reader) { c.switchSection(.reader) }
-                    .driftTag("tab.reader")
-                    .introGlow(c.introSpot == .tabs)
-                    .padding(.leading, 10)
-                LaterTab()
-                    .driftTag("tab.later")
-                    .introGlow(c.introSpot == .tabs)
-                    .padding(.leading, 10)
+                Text(c.section.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                    .driftTag("title")
                 Spacer()
                 if loading { ProgressView().controlSize(.small).padding(.trailing, 2) }
-                IconButton("arrow.clockwise", help: "Refresh (⌘R)") { Task { await c.refreshCurrent() } }.driftTag("btn.refresh")
-                if c.mode == .attached {
-                    IconButton("macwindow.on.rectangle", help: "Pop out into a window (or drag the header)") { c.detach() }
-                        .driftTag("btn.popout")
-                        .introGlow(c.introSpot == .chrome)
-                } else {
-                    IconButton("menubar.arrow.up.rectangle", help: "Put back in the menu bar") { c.attach() }
-                }
-                MoreMenu().driftTag("btn.more").introGlow(c.introSpot == .chrome)
-                if c.mode == .detached {
-                    IconButton("xmark", help: "Close (⌘W)") { c.attach(show: false) }
+                BackToTopButton()
+                if c.section != .later {
+                    RefreshButton(updated: updatedAt).driftTag("btn.refresh")
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
-            .frame(height: 48)
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .padding(.top, c.mode == .detached ? 4 : 0)
+            .frame(height: c.mode == .detached ? 52 : 48)
             .background(WindowDragArea { c.dragWindow(with: $0) })
 
-            // Row 2: filters for the current section.
-            Group {
-                switch c.section {
-                case .notifications: NotificationFilters()
-                case .reader: ReaderFilters()
-                case .later: LaterFilters()
+            if hasFilters {
+                Group {
+                    switch c.section {
+                    case .notifications: NotificationFilters()
+                    case .reader: ReaderFilters()
+                    case .browse: BrowseFilters()
+                    case .saved, .later: EmptyView()
+                    }
                 }
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .padding(.bottom, 6)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .padding(.bottom, 6)
 
             Divider().opacity(0.6)
 
@@ -71,10 +79,10 @@ struct ListPane: View {
             }
             switch c.section {
             case .notifications: NotificationList()
-            case .reader where c.browsing: BrowseList()
-            case .reader where c.subsStyle == .list && c.followingOpen: FollowingList(query: c.listQuery)
-            case .reader where c.subsStyle == .sites && reader.feed == .sites: SitesList(query: c.sitesQuery)
-            case .reader: PostList()
+            case .reader, .saved: PostList()
+            case .browse where c.browseShows == .yours && c.subsStyle == .list: FollowingList(query: c.listQuery)
+            case .browse where c.browseShows == .yours: SitesList(query: c.sitesQuery)
+            case .browse: BrowseList()
             case .later: LaterList()
             }
             Introduction() // docked under the list, once
@@ -88,95 +96,22 @@ struct ListPane: View {
     }
 }
 
-/// The ⋯ menu. Sized and highlighted like an `IconButton`: a borderless `Menu` hugs its glyph,
-/// so its hover wash was a squashed 20×14 pill.
-struct MoreMenu: View {
-    @EnvironmentObject var store: Store
+/// Refresh, at the end of the title. Its tooltip says when the list last came back.
+struct RefreshButton: View {
     @EnvironmentObject var c: PanelController
-    @State private var hovering = false
+    let updated: Date?
 
     var body: some View {
-        Menu {
-            Button("Open on WordPress.com") {
-                openLink(URL(string: c.section == .reader
-                    ? "https://wordpress.com/reader" : "https://wordpress.com/notifications")!)
-            }
-            Divider()
-            Toggle("Open at Login", isOn: $c.opensAtLogin)
-            Toggle("Show in Dock", isOn: $c.showInDock)
-            Toggle("Open as a Window", isOn: $c.opensAsWindow)
-            Picker("Subscriptions", selection: $c.subsStyle) {
-                ForEach(PanelController.SubsStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            if c.subsStyle == .palette {
-                Button("Follow a Site… (⌘N)") { c.paletteOpen = true }
-            }
-            Picker("Menu Bar Count", selection: $c.menuBarCount) {
-                ForEach(PanelController.MenuBarCount.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            Menu("Notify Me About") {
-                ForEach(Alerts.Kind.allCases, id: \.self) { kind in
-                    Toggle(kind.title, isOn: Binding(get: { Alerts.shared.isOn(kind) }, set: { Alerts.shared.set(kind, $0) }))
-                }
-            }
-            Divider()
-            Button("Show Introduction") { UserDefaults.standard.set(false, forKey: "introSeen") }
-            Button("Keyboard Shortcuts") { c.showingKeys = true }
-            Button("Check for Updates…") { Updates.shared.checkForUpdates() }
-            Text("Dispatch \(Updates.shared.versionLabel)")
-            Divider()
-            Button("Sign Out") { store.signOut() }
-            Button("Restart") { Updates.relaunch() }
-            Button("Quit") { NSApp.terminate(nil) }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
-                .contentShape(Rectangle())
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            IconButton("arrow.clockwise", help: help) { Task { await c.refreshCurrent() } }
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More")
-        .accessibilityLabel("More")
-        .onHover { h in withAnimation(.easeOut(duration: 0.1)) { hovering = h } }
-    }
-}
-
-struct SectionTab: View {
-    let title: String
-    var badge = 0
-    let on: Bool
-    let action: () -> Void
-
-    init(_ title: String, badge: Int = 0, on: Bool, action: @escaping () -> Void) {
-        self.title = title
-        self.badge = badge
-        self.on = on
-        self.action = action
     }
 
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(on ? .primary : .tertiary)
-                if badge > 0 {
-                    Text("\(badge)")
-                        .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.accentColor.opacity(on ? 1 : 0.6)))
-                        .driftTag("badge.\(title.lowercased())")
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private var help: String {
+        guard let updated else { return "Refresh (⌘R)" }
+        let when = Date.now.timeIntervalSince(updated) < 60 ? "just now"
+            : RelativeDateTimeFormatter().localizedString(for: updated, relativeTo: .now)
+        return "Refresh (⌘R). Updated \(when)"
     }
 }
 
@@ -189,9 +124,8 @@ struct NotificationFilters: View {
             PillPicker(options: [.init("All", false), .init("Unread", true, badge: store.unreadCount)],
                        selection: c.unreadOnly) { c.unreadOnly = $0 }
             Spacer()
-            UpdatedStamp(date: store.updatedAt)
-            BackToTopButton()
-            IconButton("checkmark.circle", help: "Mark all as read") { Task { await store.markAllRead() } }
+            Button("Mark All Read") { Task { await store.markAllRead() } }
+                .controlSize(.small)
                 .driftTag("btn.markall")
                 .disabled(store.unreadCount == 0)
         }
@@ -203,11 +137,7 @@ struct ReaderFilters: View {
     @EnvironmentObject var c: PanelController
 
     var body: some View {
-        if c.browsing {
-            BrowseHeader()
-        } else if c.subsStyle == .list && c.followingOpen {
-            FollowingHeader()
-        } else if case .site(let id, _) = reader.feed {
+        if case .site(let id, _) = reader.feed {
             HStack(spacing: 8) {
                 Button { reader.show(reader.previousFeed) } label: {
                     Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
@@ -215,47 +145,41 @@ struct ReaderFilters: View {
                         .background(Circle().fill(Color.primary.opacity(0.07)))
                 }
                 .buttonStyle(.plain)
+                .help("Back (esc)")
                 SiteIcon(url: reader.sites[id]?.icon ?? reader.posts.first.flatMap(reader.icon(for:)),
                          name: reader.siteName(id), size: 20)
                 Text(reader.siteName(id)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
-                BackToTopButton()
             }
         } else {
             HStack {
                 PillPicker(options: [
-                    .init("Following", ReaderStore.Feed.blogs),
+                    .init("Blogs", ReaderStore.Feed.blogs),
                     .init("Automattic", .p2s),
-                    .init("Saved", .saved, badge: reader.savedCount, symbol: "bookmark.fill", quietBadge: true),
-                ] + (c.subsStyle == .sites ? [.init("Sites", .sites)] : []), selection: reader.feed) { c.browseOpen = false; reader.show($0) }
+                ], selection: reader.feed) { reader.show($0) }
                 Spacer()
-                if reader.feed != .sites { UpdatedStamp(date: reader.updatedAt) }
-                BackToTopButton()
-                if c.subsStyle == .list && !Demo.isOn { // the website's demo doesn't have it (yet)
-                    IconButton("person.2", help: "Sites you follow") {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { c.followingOpen = true }
-                    }
-                }
             }
         }
     }
 }
 
-/// How fresh the list is ("now", "1m", "3h"), at the end of the filter row.
-struct UpdatedStamp: View {
-    let date: Date?
+/// Browse's Suggested and Your sites (A's Following list or B's Sites list), with how many you follow.
+struct BrowseFilters: View {
+    @EnvironmentObject var subs: SubscriptionStore
+    @EnvironmentObject var c: PanelController
 
     var body: some View {
-        if let date {
-            TimelineView(.periodic(from: .now, by: 30)) { _ in
-                Text(shortTime(date))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .help("Updated \(RelativeDateTimeFormatter().localizedString(for: date, relativeTo: .now))")
+        HStack {
+            PillPicker(options: [.init("Suggested", PanelController.BrowseTab.suggested), .init("Your sites", .yours)],
+                       selection: c.browseShows) { c.showBrowse($0) }
+            Spacer()
+            if c.browseShows == .yours, subs.loaded {
+                Text(subs.subs.count == 1 ? "1 site" : "\(subs.subs.count) sites")
+                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                    .padding(.trailing, 2)
             }
-            .driftTag("updated")
-            .padding(.trailing, 2)
         }
+        .task { if !subs.loaded { await subs.load() } }
     }
 }
 

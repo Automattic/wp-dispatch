@@ -15,8 +15,12 @@ final class Panel: NSPanel {
 @MainActor
 final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     enum Mode { case attached, detached }
-    /// Notifications, the Reader, and Later: every reminder, whichever of the two it points at.
-    enum Section: String { case notifications, reader, later }
+    /// The rail's five places, in its order (⌘1–⌘5): Notifications, the Reader (Blogs and Automattic),
+    /// Browse (sites to follow, and in A and B the sites you follow), Saved, and Later (every reminder,
+    /// whichever place it points at).
+    enum Section: String, CaseIterable { case notifications, reader, browse, saved, later }
+    /// Browse's two lists. Your sites is the Following list (A) or the Sites list (B); C has only Suggested.
+    enum BrowseTab: String { case suggested, yours }
 
     @Published private(set) var mode: Mode = .attached
     @Published private(set) var showDetail = false
@@ -33,7 +37,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var replyRequest = 0
     /// The keyboard shortcuts sheet (`?`).
     @Published var showingKeys = false
-    /// Which part of the panel the introduction is talking about, so it can glow.
+    /// Which part of the panel the introduction is talking about, so it can glow: the rail's places, or its gear.
     enum IntroSpot { case tabs, chrome }
     @Published var introSpot: IntroSpot?
     /// The highlighted row in Later, for ↑/↓, Return and ⌫. Later rows open in other sections, so it
@@ -86,8 +90,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         didSet { UserDefaults.standard.set(opensAsWindow, forKey: "opensAsWindow") }
     }
 
-    /// Which way to manage the sites you follow (⋯ → Subscriptions). Three to try side by side:
-    /// A, a Following list in the Reader; B, a Sites tab with a page per site; C, a ⌘N palette.
+    /// Which way to manage the sites you follow (gear → Subscriptions). Three to try side by side:
+    /// A, a Following list under Browse's Your sites; B, a Sites list there with a page per site; C, a ⌘N palette.
     enum SubsStyle: String, CaseIterable {
         case list, sites, palette
         var title: String {
@@ -102,25 +106,20 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var subsStyle = SubsStyle(rawValue: UserDefaults.standard.string(forKey: "subsStyle") ?? "") ?? .list {
         didSet {
             UserDefaults.standard.set(subsStyle.rawValue, forKey: "subsStyle")
-            followingOpen = false
-            browseOpen = false
             paletteOpen = false
+            if subsStyle == .palette { browseTab = .suggested }
             if sitePage != nil { closeDetail() }
-            if subsStyle != .sites { reader.forgetSites() }
+            reader.forgetSites()
         }
     }
-    /// A: the Following list is showing in place of the Reader's posts.
-    @Published var followingOpen = false {
-        didSet { if !followingOpen { browseOpen = false } }
-    }
-    /// Browse (popular and recommended sites) is open over A's Following list or B's Sites tab.
-    /// C shows it in the palette while nothing is typed.
-    @Published var browseOpen = false
-    /// Browse is what the list shows right now.
-    var browsing: Bool {
-        browseOpen && section == .reader
-            && (subsStyle == .list ? followingOpen : subsStyle == .sites && reader.feed == .sites)
-    }
+    /// Which of Browse's lists shows. Your sites only exists in A and B.
+    @Published var browseTab = BrowseTab.suggested
+    /// Browse's list as it shows now: C has no Your sites.
+    var browseShows: BrowseTab { subsStyle == .palette ? .suggested : browseTab }
+    /// The open place lists posts from the Reader (its feeds, a site's feed, or Saved).
+    var showsPosts: Bool { section == .reader || section == .saved }
+    /// The Reader feed to go back to from Saved, which borrows the Reader's list.
+    private var readerFeed: ReaderStore.Feed = .blogs
     /// C: the ⌘N palette is open. It opens empty.
     @Published var paletteOpen = false {
         didSet { if paletteOpen && !oldValue { paletteQuery.text = "" } }
@@ -134,7 +133,14 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     let reader: ReaderStore
     let subs: SubscriptionStore
     let browse: BrowseStore
+    /// The panel's width without the reader: the rail and the list together.
     let listWidth: CGFloat = 380
+    /// The rail: icons only in the menu bar; wider in a window, with a word under each icon.
+    var railWidth: CGFloat { mode == .attached ? 48 : 88 }
+    /// The list beside the rail. In a window the rail is wider and the list keeps the full 380.
+    var listPaneWidth: CGFloat { mode == .attached ? listWidth - railWidth : listWidth }
+    /// A window's rail and list, before the reader.
+    private var windowUnitWidth: CGFloat { 88 + listWidth }
     /// The reader's width in the menu bar panel; drag the divider to change it.
     @Published private(set) var detailWidth: CGFloat = {
         let w = UserDefaults.standard.double(forKey: "detailWidth")
@@ -172,11 +178,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .notifications:
             guard let ids = selectedNote?.meta?.ids, let site = ids.site, let post = ids.post else { return nil }
             return (site, post)
-        case .reader:
+        case .reader, .saved:
             guard let p = selectedPost else { return nil }
             if let origin = p.xpostOrigin { return origin }
             return p.isExternal ? nil : (p.site_ID, p.postID)
-        case .later: return nil // Later opens items in their own section
+        case .browse, .later: return nil // a site's page has no comments; Later opens items in their own place
         }
     }
     private var hasSelection: Bool { selectedID != nil || selectedPostID != nil || sitePage != nil }
@@ -245,7 +251,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             self.animate(self.panel, to: self.attachedFrame(), duration: 0.2)
         }.store(in: &bag)
 
-        if section == .reader { Task { await reader.refresh() } }
+        // Saved borrows the Reader's list; the Reader never opens on it.
+        if section == .saved { reader.show(.saved) } else if section == .reader { Task { await reader.refresh() } }
 
         NotificationCenter.default.publisher(for: .openSite).sink { [weak self] note in
             (note.object as? URL).map { self?.openSite($0) }
@@ -302,7 +309,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         if let id = r.noteID, let note = store.notes.first(where: { $0.id == id }) { return open(note) }
         if let post = r.post {
             mode == .detached ? reopen() : (panel.isVisible && panel.alphaValue > 0 ? () : showPanel())
-            switchSection(.reader)
+            if !showsPosts { switchSection(.reader) }
             select(post)
             return
         }
@@ -403,7 +410,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
         Task {
             await store.refresh()
-            if section == .reader { await reader.refresh() }
+            if showsPosts { await reader.refresh() }
         }
     }
 
@@ -438,8 +445,25 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         guard new != section else { return }
         UserDefaults.standard.set(new.rawValue, forKey: "section")
         if mode == .attached && showDetail { closeDetail() } else { clearSelection() }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { section = new }
+        paletteOpen = false
+        // Saved and the Reader share the Reader's list: Saved shows `.saved`, and the Reader comes back
+        // to the feed it was on (a single site's feed included).
+        if section == .reader { readerFeed = reader.feed }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+            section = new
+            switch new {
+            case .saved: reader.show(.saved)
+            case .reader where reader.feed == .saved || reader.feed == .sites: reader.show(readerFeed == .saved ? .blogs : readerFeed)
+            default: break
+            }
+        }
         if new == .reader { Task { await reader.refresh() } }
+    }
+
+    /// ⌘1–⌘5 and the rail: the place at that spot.
+    func switchSection(number n: Int) {
+        guard Section.allCases.indices.contains(n - 1) else { return }
+        switchSection(Section.allCases[n - 1])
     }
 
     /// Demo rendering: back to a fresh launch, with nothing open.
@@ -454,11 +478,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         commentsExpanded = false
         showingKeys = false
         laterHighlight = nil
-        followingOpen = false
-        browseOpen = false
+        browseTab = .suggested
         paletteOpen = false
         unreadOnly = false
         section = .notifications
+        readerFeed = .blogs
         reader.show(.blogs)
     }
 
@@ -477,8 +501,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         subs.reset()
         browse.reset()
         for q in [listQuery, sitesQuery, paletteQuery] { q.reset() }
-        followingOpen = false
-        browseOpen = false
+        browseTab = .suggested
         paletteOpen = false
         sitePage = nil
     }
@@ -500,20 +523,26 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         openDetail()
     }
 
-    /// A site from Browse: its page in the reader pane, from any tab (C's palette closes first).
+    /// A site from Browse: its page in the reader pane. From C's palette over another place, Browse opens
+    /// under it, so the page has a list beside it.
     func previewSite(_ site: SiteCandidate) {
         paletteOpen = false
-        if section != .reader { switchSection(.reader) }
+        if section != .browse { switchSection(.browse) }
         showSitePage(site)
     }
 
     /// One followed site's posts in the Reader list ("Show Only"), from any of the three.
     func showOnly(_ feed: ReaderStore.Feed, name: String, icon: String?) {
         guard case .site(let id, let isFeed) = feed else { return }
-        followingOpen = false
         reader.remember(ReaderSite(id: id, name: name, icon: icon, isFeed: isFeed))
         if section != .reader { switchSection(.reader) }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { reader.show(feed) }
+    }
+
+    /// Browse's Suggested or Your sites.
+    func showBrowse(_ tab: BrowseTab) {
+        if sitePage != nil { closeDetail() }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { browseTab = tab }
     }
 
     func select(_ post: ReaderPost) {
@@ -577,12 +606,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .notifications:
             let list = visibleNotes
             if let note = step(list, list.firstIndex { $0.id == selectedID }) { select(note) }
-        case .reader where followingOpen || browsing:
-            return
-        case .reader where reader.feed == .sites:
+        case .browse:
+            guard subsStyle == .sites, browseShows == .yours else { return }
             let list = visibleSites
             if let site = step(list, list.firstIndex { $0.id == sitePage?.id }) { showSitePage(site) }
-        case .reader:
+        case .reader, .saved:
             let list = reader.posts
             if let post = step(list, list.firstIndex { $0.id == selectedPostID }) { select(post) }
             if let i = list.firstIndex(where: { $0.id == selectedPostID }), i >= list.count - 3 {
@@ -599,36 +627,36 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .notifications:
             let list = visibleNotes
             return list.firstIndex { $0.id == selectedID }.map { ($0, list.count) }
-        case .reader:
+        case .reader, .saved:
             let list = reader.posts
             return list.firstIndex { $0.id == selectedPostID }.map { ($0, list.count) }
-        case .later: return nil
+        case .browse, .later: return nil
         }
     }
 
     func scrollToTop() { scrollToTopRequest += 1 }
 
-    /// ←/→ walk every list in one row: All, Unread, Following, Automattic, Saved, Later. Crossing
-    /// the end of a section's filters moves into the next section. A single site's feed counts as the
-    /// tab it was opened from.
-    private enum Stop: Equatable { case notes(unread: Bool), feed(ReaderStore.Feed), later }
+    /// ←/→ walk every list in one row, in the rail's order: All, Unread, Blogs, Automattic, Suggested,
+    /// Your sites (A and B), Saved, Later. Crossing the end of a place's lists moves into the next place.
+    /// A single site's feed counts as the list it was opened from.
+    private enum Stop: Equatable { case notes(unread: Bool), feed(ReaderStore.Feed), browse(BrowseTab), saved, later }
     private var stops: [Stop] {
-        [.notes(unread: false), .notes(unread: true), .feed(.blogs), .feed(.p2s), .feed(.saved)]
-            + (subsStyle == .sites ? [.feed(.sites)] : []) + [.later]
+        [.notes(unread: false), .notes(unread: true), .feed(.blogs), .feed(.p2s), .browse(.suggested)]
+            + (subsStyle == .palette ? [] : [.browse(.yours)]) + [.saved, .later]
     }
 
     private func step(_ delta: Int) {
         let here: Stop = switch section {
         case .notifications: .notes(unread: unreadOnly)
         case .reader: .feed(reader.isSiteFeed ? reader.previousFeed : reader.feed)
+        case .browse: .browse(browseShows)
+        case .saved: .saved
         case .later: .later
         }
         let stops = self.stops
         guard let i = stops.firstIndex(of: here) else { return }
         let next = stops[min(max(i + delta, 0), stops.count - 1)]
-        guard next != here || (section == .reader && (reader.isSiteFeed || followingOpen || browsing)) else { return }
-        followingOpen = false
-        browseOpen = false
+        guard next != here || (section == .reader && reader.isSiteFeed) else { return }
         switch next {
         case .notes(let unread):
             switchSection(.notifications)
@@ -636,6 +664,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .feed(let feed):
             switchSection(.reader)
             if reader.feed != feed { reader.show(feed) }
+        case .browse(let tab):
+            switchSection(.browse)
+            if browseTab != tab { showBrowse(tab) }
+        case .saved:
+            switchSection(.saved)
         case .later:
             switchSection(.later)
         }
@@ -652,8 +685,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     func refreshCurrent() async {
         switch section {
         case .notifications: await store.refresh()
-        case .reader where browsing: await browse.load(subs, force: true)
-        case .reader: await reader.refresh()
+        case .browse where browseShows == .yours: await subs.load()
+        case .browse: await browse.load(subs, force: true)
+        case .reader, .saved: await reader.refresh()
         case .later: break // reminders are local
         }
     }
@@ -716,7 +750,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // From the panel when it's open; otherwise (at launch) straight to the window's spot.
         var target = dropped ?? savedWindowFrame ?? centeredWindowFrame()
         let start = dropped ?? (panel.isVisible ? panel.frame : target)
-        let wanted = listWidth + 1 + detailWidth
+        let wanted = windowUnitWidth + 1 + detailWidth
         if target.width < wanted {
             target.origin.x -= wanted - target.width
             target.size.width = wanted
@@ -760,7 +794,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// A first window, before there's a saved spot: list and reader at full size, centered.
     private func centeredWindowFrame() -> NSRect {
         let vis = (NSScreen.main ?? panel.screen)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let size = NSSize(width: listWidth + 1 + detailWidth, height: min(panelHeight, vis.height - 80))
+        let size = NSSize(width: windowUnitWidth + 1 + detailWidth, height: min(panelHeight, vis.height - 80))
         return NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2, width: size.width, height: size.height)
     }
 
@@ -771,11 +805,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         w.title = "Dispatch" // for the Window menu and Mission Control; the title bar stays hidden
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
-        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            w.standardWindowButton(b)?.isHidden = true
-        }
+        // The traffic lights sit over the top of the rail, which leaves room for them. Close puts
+        // Dispatch back in the menu bar (`windowShouldClose`).
         w.isReleasedWhenClosed = false
-        w.minSize = NSSize(width: listWidth + 1 + minDetailWidth, height: 360)
+        w.minSize = NSSize(width: windowUnitWidth + 1 + minDetailWidth, height: 360)
         w.delegate = self
         let bg = Self.background(rounded: false)
         w.contentView = bg
@@ -786,7 +819,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     // MARK: Keyboard
 
-    // The keyboard. Lists: ←/→ walk every list in one row (⇧←/⇧→, ⌘1–3 and ⇥ jump between sections), ↑/↓ (j/k) within.
+    // The keyboard. Lists: ←/→ walk every list in one row (⇧←/⇧→, ⌘1–5 and ⇥ jump between places), ↑/↓ (j/k) within.
     // The open item: Space pages it, c/f/r work its comments, l/s/m/o act on it. esc steps back out.
     // `KeyboardHelp` lists them all; keep it in step.
     private func handleKey(_ e: NSEvent) -> NSEvent? {
@@ -810,8 +843,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
                 scrollToTop()
                 return nil
             }
-            if let n = Int(e.charactersIgnoringModifiers ?? ""), (1...3).contains(n) {
-                switchSection([.notifications, .reader, .later][n - 1])
+            if let n = Int(e.charactersIgnoringModifiers ?? ""), (1...Section.allCases.count).contains(n) {
+                switchSection(number: n)
                 return nil
             }
             switch e.charactersIgnoringModifiers {
@@ -826,22 +859,20 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case 53: // esc: keys sheet, then a single site's feed, then the reader, then the panel
             // A window always shows its reader pane, so there it's whether something is open in it.
             let reading = mode == .attached ? showDetail : hasSelection
-            if browsing, !reading { browseOpen = false; return nil }
-            if section == .reader, followingOpen, !reading { followingOpen = false; return nil }
             if section == .reader, reader.isSiteFeed, !reading { reader.show(reader.previousFeed); return nil }
             if mode == .attached { showDetail ? closeDetail() : hidePanel() } else { closeDetail() }
             return nil
-        case 48: // ⇥ / ⇧⇥: the next section
-            let all: [Section] = [.notifications, .reader, .later]
+        case 48: // ⇥ / ⇧⇥: the next place, wrapping around
+            let all = Section.allCases
             let i = all.firstIndex(of: section) ?? 0
-            switchSection(all[(i + (e.modifierFlags.contains(.shift) ? 2 : 1)) % 3])
+            switchSection(all[(i + (e.modifierFlags.contains(.shift) ? all.count - 1 : 1)) % all.count])
             return nil
         case 125: move(1); return nil   // ↓
         case 126: move(-1); return nil  // ↑
         case 123, 124: // ←/→ the next list; ⇧←/⇧→ the next section, without wrapping
             let delta = e.keyCode == 123 ? -1 : 1
             if e.modifierFlags.contains(.shift) {
-                let all: [Section] = [.notifications, .reader, .later]
+                let all = Section.allCases
                 let i = all.firstIndex(of: section) ?? 0
                 switchSection(all[min(max(i + delta, 0), all.count - 1)])
             } else {
@@ -875,15 +906,15 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             else { openSelectedInBrowser() }
             return nil
         case "s":
-            guard section == .reader, let post = selectedPost else { return e }
+            guard showsPosts, let post = selectedPost else { return e }
             reader.toggleSave(post)
             return nil
         case "l":
-            guard section == .reader, let post = selectedPost, reader.canLike(post) else { return e }
+            guard showsPosts, let post = selectedPost, reader.canLike(post) else { return e }
             Task { await reader.toggleLike(post) }
             return nil
         case "u": // back to unread, or read again
-            if section == .reader, let post = selectedPost { reader.setSeen(post, !reader.isSeen(post)); return nil }
+            if showsPosts, let post = selectedPost { reader.setSeen(post, !reader.isSeen(post)); return nil }
             guard section == .notifications, let note = selectedNote else { return e }
             note.isUnread ? store.markRead(note) : store.markUnread(note)
             return nil
@@ -913,7 +944,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     private func remindMenu() {
         let target: ((Date) -> Void)?
         let id: String?
-        if section == .reader, let post = selectedPost {
+        if showsPosts, let post = selectedPost {
             target = { Reminders.shared.remind(post, at: $0) }; id = Reminder.id(post: post)
         } else if section == .notifications, let note = selectedNote {
             target = { Reminders.shared.remind(note, at: $0) }; id = Reminder.id(note: note)
@@ -931,8 +962,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             menu.addItem(.separator())
             menu.addItem(ClosureMenuItem("Cancel Reminder") { Reminders.shared.cancel(id) })
         }
-        // Under the toolbar's alarm button.
-        menu.popUp(positioning: nil, at: NSPoint(x: 100, y: view.bounds.height - 48), in: view)
+        // Under the toolbar's alarm button: in a window the reader is right of the rail and the list.
+        let x: CGFloat = mode == .attached ? 100 : windowUnitWidth + 100
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: view.bounds.height - 48), in: view)
     }
 
     // MARK: Helpers
@@ -941,10 +973,16 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// A second copy of the views, as the website's demo renders: text drawn over the panel's blur
     /// (vibrancy) doesn't come out offscreen, so this one sits on the window colour instead.
     /// `height` draws it taller than it is, to see what's below the fold.
-    func snapshot(to url: URL, height: CGFloat? = nil) async {
+    /// `asWindow` draws it laid out as the window, at the window's first size, without opening one; `appearance`
+    /// draws it light or dark whatever the Mac is set to.
+    func snapshot(to url: URL, height: CGFloat? = nil, asWindow: Bool = false, appearance: NSAppearance? = nil) async {
         guard let live = hosting else { return }
+        let wasMode = mode
+        if asWindow { mode = .detached }
+        defer { if asWindow { mode = wasMode } }
         // The panel's own frame lags its animation (and doesn't animate at all while the screen is locked).
-        var size = mode == .detached ? live.bounds.size
+        var size = asWindow ? NSSize(width: windowUnitWidth + 1 + detailWidth, height: min(panelHeight, 760))
+            : mode == .detached ? live.bounds.size
             : NSSize(width: listWidth + (showDetail ? detailWidth + 1 : 0), height: live.bounds.height)
         if let height { size.height = height }
         let host = NSHostingView(rootView: AnyView(RootView()
@@ -952,7 +990,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             .environmentObject(store).environmentObject(reader).environmentObject(subs).environmentObject(browse)
             .environmentObject(self)))
         host.sizingOptions = []
-        host.appearance = live.effectiveAppearance
+        host.appearance = appearance ?? live.effectiveAppearance
         host.frame = NSRect(origin: .zero, size: size)
         let w = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height),
                          styleMask: [.borderless], backing: .buffered, defer: false)
