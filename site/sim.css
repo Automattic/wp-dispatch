@@ -382,9 +382,10 @@
 .sim-tour { display: flex; align-items: center; gap: 12px; margin-top: 14px; min-height: 30px; }
 .sim-play {
   flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%;
-  border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer;
+  border: 1px solid var(--surface, var(--line)); background: transparent; color: var(--text); cursor: pointer;
+  transition: background-color .15s;
 }
-.sim-play:hover { background: var(--hover); }
+.sim-play:hover { background: var(--surface, var(--hover)); } /* the outline melts into the fill */
 .sim-play svg { width: 11px; height: 11px; }
 .sim-caption { color: var(--muted); font-size: 15px; line-height: 1.35; transition: opacity .25s; }
 .sim-caption.fade { opacity: 0; }

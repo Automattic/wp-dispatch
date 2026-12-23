@@ -7,26 +7,35 @@
 <meta name="description" content="A menu bar app for skimming your WordPress.com notifications, blogs and P2s.">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="sim.css?v=9c716d4e62">
+<link rel="stylesheet" href="sim.css?v=eb30f648b0">
 <style>
+  /* Borrowed from wordpress.studio's look (style only): warm neutrals and faint lines, quiet tight headings,
+     each demo on a rounded surface, wide pages with space between sections instead of rules, plain pill buttons. */
   :root {
-    --bg: #fbfaf8;
-    --text: #1d1d1f;
-    --muted: #6e6e73;
-    --line: #e6e3de;
+    --bg: #fdfcfc;
+    --surface: #f1f0ee;
+    --text: #141414;
+    --muted: #777169;
+    --line: rgba(0, 0, 0, 0.08);
     --accent: #3858e9;
     --accent-text: #fff;
-    --hover: rgba(0, 0, 0, 0.035);
+    --hover: var(--surface);
+    --gutter: clamp(20px, 4vw, 64px);
+    --page: 1540px;
+    --section: clamp(72px, 4rem + 4.4vw, 136px);
+    --radius: clamp(24px, 2.5vw, 36px);
+    --inset: clamp(12px, 2.8vw, 40px); /* between a surface and the demo on it */
+    --tracking: -0.035em;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141416;
-      --text: #f2f2f4;
-      --muted: #9a9aa2;
-      --line: #2a2a2e;
+      --bg: #0e0e0e;
+      --surface: #1f1f1f;
+      --text: #ebebeb;
+      --muted: #8a8a8a;
+      --line: rgba(255, 255, 255, 0.1);
       --accent: #7b90ff;
       --accent-text: #0b0b0d;
-      --hover: rgba(255, 255, 255, 0.04);
     }
   }
   * { box-sizing: border-box; }
@@ -38,68 +47,74 @@
     -webkit-font-smoothing: antialiased;
   }
   /* Site nav. The release log (tools/release/log.mjs) has the same nav; keep the two in step. */
-  .nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 84%, transparent);
-         backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px); border-bottom: 1px solid var(--line); }
-  .nav-in { max-width: 1100px; margin: 0 auto; padding: 0 20px; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; text-decoration: none; }
+  .nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent);
+         backdrop-filter: saturate(1.6) blur(16px); -webkit-backdrop-filter: saturate(1.6) blur(16px); }
+  .nav-in { max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 500; font-size: 18px; letter-spacing: -0.01em; text-decoration: none; }
   .brand img { width: 28px; height: 28px; }
-  .nav nav { display: flex; align-items: center; gap: 22px; font-size: 15px; font-weight: 500; }
+  .nav nav { display: flex; align-items: center; gap: 32px; font-size: 16px; }
   .nav nav a { color: var(--muted); text-decoration: none; }
   .nav nav a:hover, .nav nav a[aria-current] { color: var(--text); }
-  .nav nav a.get { color: var(--accent-text); background: var(--accent); padding: 6px 14px; border-radius: 999px; font-weight: 600; }
-  .nav nav a.get:hover { filter: brightness(1.08); }
-  @media (max-width: 480px) { .nav nav { gap: 16px; } .nav nav a.home { display: none; } } /* the logo goes home */
-  main { max-width: 1100px; margin: 0 auto; padding: 56px 20px 48px; }
-  .intro { max-width: 760px; }
-  .app-icon { display: block; width: 96px; height: 96px; margin: 0 0 18px -8px; }
+  .nav nav a.get { display: flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 15px; }
+  .nav nav a.get:hover { background: color-mix(in srgb, var(--text) 85%, var(--bg)); }
+  @media (max-width: 480px) { .nav nav { gap: 20px; } .nav nav a.home { display: none; } } /* the logo goes home */
+  main { max-width: var(--page); margin: 0 auto; padding: clamp(40px, 2rem + 3vw, 88px) var(--gutter) 0; }
+  .intro { max-width: 820px; }
+  .app-icon { display: block; width: 88px; height: 88px; margin: 0 0 24px -7px; }
   /* No word left alone on a line: balance the page's headings, and let its paragraphs avoid orphans.
      The demos (.sim-scale) are the app's own layout, so they keep the app's wrapping. */
   h1, .copy h2, .rest h2 { text-wrap: balance; }
   .lede, .copy p, .rest p, .availability span, footer { text-wrap: pretty; }
-  h1 { font-size: clamp(36px, 6vw, 52px); line-height: 1.05; letter-spacing: -0.025em; margin: 0; }
-  h1 span { color: var(--muted); font-weight: 500; white-space: nowrap; } /* "for WordPress.com" wraps as one */
-  .lede { font-size: 20px; color: var(--muted); max-width: 34em; margin: 18px 0 28px; }
-  .download { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .availability { max-width: 34em; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--hover); }
-  .availability strong { display: block; }
+  h1 { font-size: clamp(36px, 1.6rem + 2.6vw, 60px); font-weight: 500; line-height: 1.1; letter-spacing: var(--tracking); margin: 0; }
+  /* Two tones, as on Studio: the name, then "for WordPress.com" in grey. It wraps as one, so a phone shows name, then tagline. */
+  h1 span { color: var(--muted); font-weight: 400; white-space: nowrap; }
+  .lede { font-size: 19px; color: var(--muted); max-width: 32em; margin: 20px 0 32px; }
+  .download { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .availability { display: inline-block; max-width: 34em; padding: 16px 20px; border-radius: 18px; background: var(--surface); }
+  .availability strong { display: block; font-weight: 500; }
   .availability span { color: var(--muted); font-size: 16px; }
-  .intro .meta { margin: 14px 0 0; }
+  .intro .meta { margin: 16px 0 0; }
   .intro .meta a { white-space: nowrap; } /* "What's new" stays together */
   .button {
-    display: inline-block; padding: 12px 22px; border-radius: 999px;
-    background: var(--accent); color: var(--accent-text);
-    font-weight: 600; text-decoration: none;
+    display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px;
+    background: var(--text); color: var(--bg); font-size: 15px; text-decoration: none;
   }
-  .button:hover { filter: brightness(1.08); }
+  .button:hover { background: color-mix(in srgb, var(--text) 85%, var(--bg)); }
   .meta { color: var(--muted); font-size: 15px; }
-  .rest { max-width: 760px; }
+  .rest { max-width: 820px; }
+  /* Sections are set apart by space alone. Each row's half-gap above and below adds up to one section gap. */
   .row {
-    display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 56px; align-items: center;
-    padding: 64px 0; border-top: 1px solid var(--line);
+    display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: calc(48px + var(--inset)); align-items: center;
+    padding: calc(var(--section) / 2) 0;
   }
-  .row:first-of-type { margin-top: 64px; }
+  .row:first-of-type { margin-top: calc(var(--section) / 2); }
   .row:nth-of-type(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
   .row:nth-of-type(even) .copy { order: 2; }
-  .kicker { margin: 0 0 10px; color: var(--accent); font-size: 14px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
-  .row h2 { margin: 0 0 14px; font-size: clamp(26px, 3.4vw, 34px); line-height: 1.12; letter-spacing: -0.02em; }
-  .row .copy p:not(.kicker) { margin: 0; color: var(--muted); font-size: 18px; }
-  .stage { margin: 0; min-width: 0; }
+  .kicker { margin: 0 0 12px; color: var(--accent); font-size: 15px; font-weight: 500; }
+  .row h2 { margin: 0 0 16px; font-size: clamp(28px, 1.5rem + 1.2vw, 40px); font-weight: 400; line-height: 1.18; letter-spacing: var(--tracking); }
+  .row .copy p:not(.kicker) { margin: 0; color: var(--muted); font-size: 17px; }
+  /* The demo sits on a rounded surface, an even inset all round. The surface is drawn as a spread shadow so the demo
+     keeps the full width the app's layout is measured against, and it reaches into the gutter by the inset. */
+  .stage { margin: var(--inset) 0; min-width: 0; }
+  .stage .sim-scale { border-radius: calc(var(--radius) - var(--inset) / 2); box-shadow: 0 0 0 var(--inset) var(--surface); }
+  .stage .sim-tour { margin-top: calc(var(--inset) + 16px); }
   kbd {
-    font: 600 0.82em/1 -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 6px; border-radius: 5px;
-    border: 1px solid var(--line); border-bottom-width: 2px; background: var(--bg); color: var(--text);
+    font: 500 0.82em/1 -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 7px; border-radius: 6px;
+    background: var(--surface); color: var(--text);
   }
   .row .copy p.fine { margin-top: 12px; font-size: 15px; }
-  .row .copy strong { color: var(--text); font-weight: 600; }
-  .demo-note { margin: 0; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+  .row .copy strong { color: var(--text); font-weight: 500; }
+  .demo-note { margin: calc(var(--section) / 2) 0 0; color: var(--muted); font-size: 15px; }
   @media (max-width: 820px) {
-    .row, .row:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 48px 0; }
+    .row, .row:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); gap: calc(16px + var(--inset)); }
     .row:nth-of-type(even) .copy { order: 0; }
   }
-  section.install { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 18px; }
-  section.install h2 { font-size: 17px; margin: 0 0 6px; }
+  section.install { margin-top: 40px; }
+  section.install h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 6px; }
   section.install p, section.install ol { color: var(--muted); margin: 0 0 8px; }
   section.install ol { padding-left: 20px; }
-  footer { max-width: 1100px; margin: 0 auto; padding: 24px 20px 56px; color: var(--muted); font-size: 14px; }
+  footer { max-width: var(--page); margin: var(--section) auto 0; padding: 24px var(--gutter) 48px; color: var(--muted); font-size: 14px; }
+  footer a { color: var(--text); }
   a { color: var(--accent); }
 </style>
 </head>
@@ -248,6 +263,6 @@
   </div>
 </main>
 <footer><a href="releases/">Release notes</a> · Dispatch isn't an official WordPress.com app. It signs in with your WordPress.com account and keeps your sign-in only on your Mac. Everyone in the demos is made up.</footer>
-<script src="sim.js?v=134cdc7f6c"></script>
+<script src="sim.js?v=7dfacbe3ac"></script>
 </body>
 </html>
