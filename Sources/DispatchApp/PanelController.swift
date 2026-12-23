@@ -137,12 +137,12 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     let browse: BrowseStore
     /// The panel's width without the reader: the rail and the list together.
     let listWidth: CGFloat = 380
-    /// The rail: icons only in the menu bar; wider in a window, with a word under each icon.
-    var railWidth: CGFloat { mode == .attached ? 48 : 88 }
-    /// The list beside the rail. In a window the rail is wider and the list keeps the full 380.
+    /// The rail: icons only, the same thin rail in the menu bar and in a window.
+    var railWidth: CGFloat { 48 }
+    /// The list beside the rail. In a window the list keeps the full 380.
     var listPaneWidth: CGFloat { mode == .attached ? listWidth - railWidth : listWidth }
     /// A window's rail and list, before the reader.
-    private var windowUnitWidth: CGFloat { 88 + listWidth }
+    private var windowUnitWidth: CGFloat { railWidth + listWidth }
     /// The reader's width in the menu bar panel; drag the divider to change it.
     @Published private(set) var detailWidth: CGFloat = {
         let w = UserDefaults.standard.double(forKey: "detailWidth")
@@ -374,7 +374,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     // MARK: Attached panel
 
-    /// The list sits centered under the menu bar icon; the reader grows out to its left.
+    /// The list sits centered under the menu bar icon; the reader grows out to its right.
+    /// Near the screen's right edge the whole panel slides left to make room.
     private func attachedFrame(width: CGFloat? = nil) -> NSRect {
         guard let button = statusItem?.button, let bw = button.window,
               let screen = bw.screen ?? NSScreen.main else { return panel.frame }
@@ -385,7 +386,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         let h = connected ? min(max(panelHeight, 320), vis.height - 16) : setupHeight
 
         let listX = min(icon.midX - listWidth / 2, vis.maxX - 8 - listWidth)
-        let x = max(listX + listWidth - w, vis.minX + 8)
+        let x = max(min(listX, vis.maxX - 8 - w), vis.minX + 8)
         return NSRect(x: x, y: vis.maxY - 6 - h, width: w, height: h)
     }
 
@@ -716,10 +717,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func beginWidthResize() { widthStart = (detailWidth, NSEvent.mouseLocation.x) }
 
-    /// The list stays under the menu bar icon, so the reader grows out to the left.
+    /// The reader sits right of the list, so dragging right makes it wider.
     func updateWidthResize() {
         guard let start = widthStart, let vis = panel.screen?.visibleFrame else { return }
-        detailWidth = min(max(start.width + (start.mouseX - NSEvent.mouseLocation.x), minDetailWidth), vis.width - listWidth - 24)
+        detailWidth = min(max(start.width + (NSEvent.mouseLocation.x - start.mouseX), minDetailWidth), vis.width - listWidth - 24)
         panel.setFrame(attachedFrame(), display: true)
     }
 
@@ -969,8 +970,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             menu.addItem(.separator())
             menu.addItem(ClosureMenuItem("Cancel Reminder") { Reminders.shared.cancel(id) })
         }
-        // Under the toolbar's alarm button: in a window the reader is right of the rail and the list.
-        let x: CGFloat = mode == .attached ? 100 : windowUnitWidth + 100
+        // Under the toolbar's alarm button: the reader is right of the rail and the list.
+        let x: CGFloat = (mode == .attached ? listWidth + 1 : windowUnitWidth + 1) + 100
         menu.popUp(positioning: nil, at: NSPoint(x: x, y: view.bounds.height - 48), in: view)
     }
 

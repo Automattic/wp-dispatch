@@ -8,18 +8,16 @@ struct RootView: View {
         if !store.isConnected {
             SetupView().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
-            // Trailing-aligned and clipped: while the panel widens, the reader is
+            // Leading-aligned and clipped: while the panel widens, the reader is
             // revealed from behind the list like a drawer sliding open. `minWidth: 0` keeps the
             // frame at the window's width; without it the frame grows to fit the wider HStack and
             // the window centers it, so the list jumps sideways before the reader appears.
-            // In the menu bar: reader | rail | list, the reader growing out to the left of the rail.
-            // In a window: rail | list | reader, like a Mac app with a sidebar.
+            // Menu bar and window alike: rail | list | reader, like a Mac app with a sidebar.
             HStack(spacing: 0) {
                 if c.mode == .attached {
+                    NavRail().driftTag("rail").frame(width: c.railWidth)
+                    ListPane().driftTag("list").frame(width: c.listPaneWidth)
                     if c.showDetail {
-                        DetailPane()
-                            .driftTag("detail")
-                            .frame(width: c.detailWidth)
                         Divider()
                             .overlay {
                                 // In the menu bar the panel can't be resized from its edge, so drag the divider
@@ -29,9 +27,10 @@ struct RootView: View {
                                            onEnd: { c.endWidthResize() })
                                     .frame(width: 8)
                             }
+                        DetailPane()
+                            .driftTag("detail")
+                            .frame(width: c.detailWidth)
                     }
-                    NavRail().driftTag("rail").frame(width: c.railWidth)
-                    ListPane().driftTag("list").frame(width: c.listPaneWidth)
                 } else {
                     NavRail().driftTag("rail").frame(width: c.railWidth)
                     ListPane().driftTag("list").frame(width: c.listPaneWidth)
@@ -41,7 +40,7 @@ struct RootView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .clipped()
             .overlay(alignment: .bottom) {
                 if c.mode == .attached { HeightHandle() }

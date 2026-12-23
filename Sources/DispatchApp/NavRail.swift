@@ -2,15 +2,17 @@ import SwiftUI
 
 // MARK: - Rail
 
-/// The five places down the left, with Settings (the gear) at the bottom. Icons alone in the menu bar,
-/// each with its name and shortcut as a tooltip; in a window, a word under each icon and room at the
-/// top for the traffic lights. Notifications counts unread, Later counts reminders that are due.
+/// The five places down the left, with Settings (the gear) at the bottom. Icons alone, each with its
+/// name and shortcut as a tooltip, in the menu bar and in a window; a window leaves room at the top
+/// for the traffic lights. Notifications counts unread, Later counts reminders that are due.
 struct NavRail: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var c: PanelController
     @ObservedObject private var reminders = Reminders.shared
 
-    private var labels: Bool { c.mode == .detached }
+    /// Words under the icons: off everywhere, the thin rail is the one rail.
+    private let labels = false
+    private var inWindow: Bool { c.mode == .detached }
 
     var body: some View {
         VStack(spacing: labels ? 6 : 4) {
@@ -28,8 +30,8 @@ struct NavRail: View {
                 .driftTag("rail.settings")
                 .introGlow(c.introSpot == .chrome)
         }
-        .padding(.top, labels ? 52 : 10)
-        .padding(.bottom, labels ? 12 : 10)
+        .padding(.top, inWindow ? 40 : 10)
+        .padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.primary.opacity(0.035))
         .background(WindowDragArea { c.dragWindow(with: $0) })
