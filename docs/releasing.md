@@ -30,7 +30,9 @@ Buildkite builds the app from the repo, `Info.plist` included, so the version ha
 
 ## Who can download
 
-The site says Dispatch is coming soon for Automatticians, and `/download` redirects to that notice. `release.sh` doesn't change the page's copy, but it does point `/download` at the new zip, and the zip and `appcast.xml` are public once published (Sparkle can't sign in). So decide who can download before a real release; the options are in Bond's `areas/felix/dispatch/docs/site-access.md`.
+Everyone. The download button, `/download`, the zip and `appcast.xml` are all public (Sparkle can't sign in anyway). The app works for any WordPress.com account; the Reader's Automattic tab only shows for accounts that can read Automattic's P2s.
+
+The page's P2 parts are the one thing that isn't for everyone: they show only to visitors who can open `site/a8c/demo-data.json`, which a team-only Spacefast grant on `/a8c/**` keeps to the Space's own team. The P2s, people and posts in it are made up. How it works is in Bond's `areas/felix/dispatch/docs/site-access.md`.
 
 The unsigned builds 0.1.0 to 0.6.0 are gone from the site and aren't supported. Nothing in the release process is there for them.
 
@@ -152,6 +154,8 @@ To check that installed copies really update:
 - Every `[data-dispatch-sim]` element is its own stage with its own made-up data. Its value names the tour chapter it plays, for example `data-dispatch-sim="comments"`.
 - A stage plays its chapter on a loop with a pretend cursor while it's on screen, and rests when it scrolls away.
 - The demo can also pop out into a window (`detach`/`attach`/`closeWindow`), which puts Dispatch in the desk's Dock, and show a ⌘-Tab switcher (`switcher`), for the Window row.
+- The gear's Settings… (or ⌘,) and Send Feedback… open their own windows on the desk (`settings`, `feedback`), copied from `Settings.swift` and `Feedback.swift`. The feedback form sends nothing.
+- Browse is the app's magazine: Editor's picks, Recommended for you and By topic, each a lead story with a big image and rows with thumbnails (`site/img/stories/`), Follow on hover. A story opens in the reader.
 - Use motion only where it shows something a still can't. A stage with `data-sim-still="<scene>"` skips the tour and shows one scene (see `SCENES` in `sim.js`) that visitors can click around in. Notifications and P2s are stills.
 - Copy the app exactly: sizes, weights and colors from the SwiftUI views, and reader pages built the way `Store.buildPage` and `ReaderStore.page` build them. The drift check (below) holds the layout to that.
 - The made-up people, sites, posts and notifications live in `site/demo-data.json`. The app's demo mode reads the same file.
@@ -186,5 +190,4 @@ Never put real notifications, P2 content or anything internal to Automattic on t
 
 ## Not done yet
 
-- **Who can download.** See "Who can download" above.
 - **Automattic-owned OAuth client.** The app signs in with Shaun's WordPress.com app, 151672. See [auth.md](auth.md).
