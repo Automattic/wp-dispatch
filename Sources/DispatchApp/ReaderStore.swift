@@ -183,6 +183,9 @@ final class ReaderStore: ObservableObject {
     private var iconLookups: Set<Int> = []
     /// Where "back" goes from a single-site feed.
     private(set) var previousFeed: Feed = .blogs
+    /// The account can read Automattic's P2s: only then is there an Automattic tab.
+    @Published private(set) var hasP2s: Bool
+    private let p2Access: P2Access
 
     private let store: Store
     private var cache: [Feed: Page] = [:]
@@ -194,6 +197,11 @@ final class ReaderStore: ObservableObject {
 
     init(store: Store) {
         self.store = store
+        p2Access = P2Access(send: { [weak store] path, version, method, body in
+            guard let store else { throw CancellationError() }
+            return try await store.request(path, version: version, method: method, body: body)
+        }, defaults: Demo.isOn ? nil : .standard, assumed: Demo.isOn)
+        hasP2s = p2Access.available
         let file = Self.loadFile()
         saved = file.saved
         savedKeys = file.keys.map(Set.init)
@@ -205,7 +213,8 @@ final class ReaderStore: ObservableObject {
     /// `from` says where Back goes from a site's feed, when it isn't the feed showing now (the Reader
     /// coming back to a site's feed from Saved, which borrowed the list meanwhile).
     func show(_ feed: Feed, from parent: Feed? = nil) {
-        if let parent { previousFeed = parent }
+        let feed = feed == .p2s && !hasP2s ? .blogs : feed
+        if let parent { previousFeed = parent == .p2s && !hasP2s ? .blogs : parent }
         else if case .site = feed, !isSiteFeed { previousFeed = self.feed }
         self.feed = feed
         posts = cache[feed]?.posts ?? (feed == .saved ? saved : [])
@@ -336,6 +345,25 @@ final class ReaderStore: ObservableObject {
             map[id] = ReaderSite(id: id, name: s.name ?? "", icon: s.site_icon, isP2: s.is_wpforteams_site ?? false)
         }
         sites = map
+        if let answer = await p2Access.check(followsP2: map.values.contains(where: \.isP2)) { p2sChanged(answer) }
+    }
+
+    private func p2sChanged(_ answer: Bool) {
+        guard answer != hasP2s else { return }
+        hasP2s = answer
+        guard !answer else { return }
+        if previousFeed == .p2s { previousFeed = .blogs }
+        if feed == .p2s { show(.blogs) }
+    }
+
+    /// Signed out: the next account's sites and P2s are looked up again.
+    func signedOut() {
+        p2Access.reset()
+        hasP2s = false
+        sites = [:]
+        cache[.p2s] = nil
+        if previousFeed == .p2s { previousFeed = .blogs }
+        if feed == .p2s { feed = .blogs; posts = cache[.blogs]?.posts ?? [] }
     }
 
     func siteName(_ id: Int) -> String {
