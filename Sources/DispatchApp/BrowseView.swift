@@ -3,8 +3,11 @@ import SwiftUI
 // MARK: - Browse
 // Popular and recommended sites (`BrowseStore`). `BrowseList` is the whole view: it loads its own lists,
 // shows its own Undo banner and scrolls by itself. It is Browse's Suggested list (a place on the rail), and
-// C's palette shows it while its field is empty. A row opens the site's page in the reader pane (`onOpen`),
-// to read before following; Follow follows at once, with Undo.
+// C's palette shows it while its field is empty. It reads like a magazine: each section (Editor's picks,
+// Recommended for you, the picked topic) has its header, one lead story with a big image, then smaller rows.
+// A story is a site's post (the editors' pick, or its newest). Opening one opens the site's page in the reader
+// pane (`onOpen`), to read before following. Follow is there, on a row while the pointer is over it, and in
+// its right-click menu, with Undo; never a button on every row.
 
 struct BrowseList: View {
     @EnvironmentObject var subs: SubscriptionStore
@@ -30,12 +33,14 @@ struct BrowseList: View {
         VStack(spacing: 0) {
             section(.picks, "Editor’s picks", browse.picks,
                     empty: "No picks right now.")
+            Divider().padding(.horizontal, 6)
             section(.recommended, "Recommended for you", browse.recommended,
                     empty: "No recommendations right now.") {
                 IconButton("arrow.triangle.2.circlepath", help: "Show other recommendations") {
                     Task { await browse.moreRecommended(subs) }
                 }
             }
+            Divider().padding(.horizontal, 6)
             topicSection
         }
         .padding(.horizontal, 6)
@@ -45,10 +50,15 @@ struct BrowseList: View {
     @ViewBuilder
     private func section(_ which: BrowseStore.Section, _ title: String, _ sites: [SiteCandidate]?, empty: String,
                          @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
-        HStack(spacing: 0) {
-            GroupTitle(title)
-            accessory().padding(.top, 6).padding(.trailing, 4)
+        VStack(spacing: 2) {
+            SectionHeader(title: title, accessory: accessory)
+            sectionBody(which, title, sites, empty: empty)
         }
+        .padding(.top, 14).padding(.bottom, 10)
+    }
+
+    @ViewBuilder
+    private func sectionBody(_ which: BrowseStore.Section, _ title: String, _ sites: [SiteCandidate]?, empty: String) -> some View {
         if browse.failed.contains(which) {
             retry("Couldn’t load \(title.lowercased()).")
         } else if let sites {
@@ -59,8 +69,15 @@ struct BrowseList: View {
         }
     }
 
-    @ViewBuilder private var topicSection: some View {
-        GroupTitle("By topic")
+    private var topicSection: some View {
+        VStack(spacing: 2) {
+            SectionHeader(title: "By topic") { EmptyView() }
+            topicBody
+        }
+        .padding(.top, 14).padding(.bottom, 10)
+    }
+
+    @ViewBuilder private var topicBody: some View {
         if browse.failed.contains(.topics) {
             retry("Couldn’t load topics.")
         } else if !browse.topics.isEmpty {
@@ -69,7 +86,7 @@ struct BrowseList: View {
                     TopicChip(title: t.title, on: browse.topic == t) { Task { await browse.select(t, subs) } }
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 6)
+            .padding(.horizontal, 12).padding(.bottom, 8)
             if let t = browse.topic {
                 if browse.failed.contains(.topic) {
                     retry("Couldn’t load sites about \(t.title).")
@@ -85,20 +102,30 @@ struct BrowseList: View {
         }
     }
 
-    /// Five, then the rest behind Show More.
+    /// The lead story, four rows under it, then the rest behind Show More.
     @ViewBuilder private func rows(_ which: BrowseStore.Section, _ sites: [SiteCandidate]) -> some View {
-        let open = expanded.contains(which) || sites.count <= 6
-        ForEach(open ? sites : Array(sites.prefix(5))) { site in
-            CandidateRow(candidate: site, selected: c.sitePage?.id == site.id, selection: selection, about: true,
-                         meta: site.browseMeta, action: { (onOpen ?? c.previewSite)(site) })
-                .help("Read \(site.name) before following")
+        let ordered = Self.leadFirst(sites) { browse.story(for: $0)?.image != nil }
+        let open = expanded.contains(which) || ordered.count <= 6
+        let shown = open ? ordered : Array(ordered.prefix(5))
+        ForEach(Array(shown.enumerated()), id: \.element.id) { i, site in
+            StoryRow(site: site, story: browse.story(for: site), lead: i == 0,
+                     selected: c.sitePage?.id == site.id, selection: selection) { (onOpen ?? c.previewSite)(site) }
         }
         if !open {
-            Button("Show \(sites.count - 5) More") { withAnimation(.easeOut(duration: 0.15)) { _ = expanded.insert(which) } }
+            Button("Show \(ordered.count - 5) More") { withAnimation(.easeOut(duration: 0.15)) { _ = expanded.insert(which) } }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.accentColor)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.top, 4)
         }
+    }
+
+    /// The section's lead is its first site among the first five whose story has an image, so the big picture
+    /// is never empty; the rest keep WordPress.com's order.
+    nonisolated static func leadFirst(_ sites: [SiteCandidate], hasImage: (SiteCandidate) -> Bool) -> [SiteCandidate] {
+        guard let i = sites.prefix(5).firstIndex(where: hasImage), i > 0 else { return sites }
+        var out = sites
+        out.insert(out.remove(at: i), at: 0)
+        return out
     }
 
     private func note(_ text: String) -> some View {
@@ -113,6 +140,172 @@ struct BrowseList: View {
             Button("Try Again") { Task { await browse.load(subs, force: true) } }.controlSize(.small)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+}
+
+/// A Browse section's header: its name, and a control on the right (Recommended's refresh).
+struct SectionHeader<Accessory: View>: View {
+    let title: String
+    let accessory: Accessory
+
+    init(title: String, @ViewBuilder accessory: () -> Accessory) {
+        self.title = title
+        self.accessory = accessory()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: ts(15), weight: .semibold)).lineLimit(1)
+            Spacer(minLength: 0)
+            accessory
+        }
+        .frame(minHeight: 24)
+        .padding(.leading, 12).padding(.trailing, 6).padding(.bottom, 4)
+    }
+}
+
+/// One story in Browse: a site's post, by its title, the site and when. The lead is big, with its image on top.
+/// The rest are rows with a small image on the right. While the pointer is over one, Follow shows in its byline.
+struct StoryRow: View {
+    @EnvironmentObject var subs: SubscriptionStore
+    let site: SiteCandidate
+    let story: BrowseStory?
+    var lead = false
+    let selected: Bool
+    let selection: Namespace.ID
+    let action: () -> Void
+    @State private var hovering = false
+    @State private var busy = false
+
+    var body: some View {
+        let following = subs.subscription(for: site) != nil
+        SelectableRow(selected: selected, selection: selection, compact: true, action: action) {
+            if lead {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let url = story?.image(width: 340) { StoryImage(url: url, height: 160) }
+                    Text(title).font(.system(size: ts(15), weight: .semibold)).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                    byline(following)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 2)
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.system(size: ts(13), weight: .semibold)).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        byline(following)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let url = story?.image(width: 52) { StoryImage(url: url, width: 52, height: 52, radius: 5) }
+                }
+            }
+        }
+        .onHover { hovering = $0 }
+        .help("Read \(site.name) before following")
+        .contextMenu {
+            if subs.loaded {
+                Button(following ? "Unfollow \(site.name)" : "Follow \(site.name)") { toggle(following) }
+                    .disabled(busy)
+            }
+            if let u = story?.url.flatMap(URL.init(string:)) { Button("Open Post in Browser") { openLink(u) } }
+            if let u = URL(string: site.siteURL) { Button("Open Site in Browser") { openLink(u) } }
+        }
+    }
+
+    /// The post's title; until it's in (or when there's none), what the site says about itself, or its name.
+    private var title: String { story?.title ?? site.about ?? site.name }
+
+    /// "Sew Beach Life · Dec 9 · 172 followers": the lead says how many follow it, the rows only when.
+    private func byline(_ following: Bool) -> some View {
+        HStack(spacing: 5) {
+            FollowIcon(icon: site.icon, host: site.host, blogID: site.blogID, name: site.name, size: 16)
+            Text(site.name).font(.system(size: ts(12), weight: .semibold)).lineLimit(1).layoutPriority(-1)
+            if let rest = rest, !rest.isEmpty {
+                Text("· " + rest).font(.system(size: ts(12))).lineLimit(1).fixedSize()
+            }
+            Spacer(minLength: 0)
+            if following {
+                // Followed from here: it stays listed until Browse reloads, so it says so.
+                Label("Following", systemImage: "checkmark").font(.system(size: ts(12), weight: .semibold))
+                    .labelStyle(.titleAndIcon).foregroundStyle(.secondary).fixedSize()
+            } else if (hovering || busy) && subs.loaded {
+                HoverFollow(busy: busy) { toggle(false) }
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(minHeight: 22)
+    }
+
+    private var rest: String? {
+        var parts: [String] = []
+        if let when = story?.when { parts.append(when) }
+        if lead, let n = site.followers, n > 0 {
+            let count = n < 10_000 ? n.formatted() : n.formatted(.number.notation(.compactName))
+            parts.append("\(count) \(n == 1 ? "follower" : "followers")")
+        }
+        if parts.isEmpty, story == nil { parts.append(site.host) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func toggle(_ following: Bool) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            if let sub = subs.subscription(for: site), following { await subs.unfollow(sub) }
+            else {
+                do { _ = try await subs.follow(site) }
+                catch is CancellationError {} // signed out meanwhile: nothing to say to the next account
+                catch { subs.error = "Couldn’t follow \(site.name). " + friendly(error) }
+            }
+            busy = false
+        }
+    }
+}
+
+/// "+ Follow" in a story's byline while the pointer is over it: a quiet pill, not a button on every row.
+struct HoverFollow: View {
+    let busy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                if busy { ProgressView().controlSize(.mini) }
+                else { Image(systemName: "plus").font(.system(size: 10, weight: .bold)) }
+                Text("Follow")
+            }
+            .font(.system(size: ts(12), weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(.leading, 7).padding(.trailing, 9)
+            .frame(height: 22)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .fixedSize()
+    }
+}
+
+/// A story's picture, filling its frame, on a grey box that shows while it loads (and stays if it can't).
+struct StoryImage: View {
+    let url: URL
+    var width: CGFloat? = nil
+    let height: CGFloat
+    var radius: CGFloat = 7
+
+    var body: some View {
+        Color.primary.opacity(0.06)
+            .frame(width: width, height: height)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+            .overlay {
+                AsyncImage(url: url) { phase in
+                    if let img = phase.image { img.resizable().scaledToFill() }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .id(url)
     }
 }
 
