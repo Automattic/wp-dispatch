@@ -28,10 +28,12 @@ struct ListPane: View {
         }
     }
 
-    /// Saved and Later have nothing to filter: their title sits straight over the list.
+    /// Saved and Later have nothing to filter: their title sits straight over the list. Nor has the
+    /// Reader for an account with no P2s, unless a site's feed is open (its row holds Back).
     private var hasFilters: Bool {
         switch c.section {
-        case .notifications, .reader: true
+        case .notifications: true
+        case .reader: reader.hasP2s || reader.isSiteFeed
         case .browse: c.subsStyle != .palette
         case .saved, .later: false
         }

@@ -104,7 +104,8 @@ struct RailButton: View {
                                 .background(Capsule().fill(Color.accentColor))
                                 .fixedSize()
                                 .offset(x: badge > 9 ? 12 : 8, y: -7)
-                                .driftTag("badge.\(title.lowercased())")
+                                // Measured where it's drawn: an offset doesn't move the layout frame.
+                                .driftTag("badge.\(title.lowercased())", shift: CGSize(width: badge > 9 ? 12 : 8, height: -7))
                         }
                     }
                 if labels {

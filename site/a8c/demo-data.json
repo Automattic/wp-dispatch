@@ -1,0 +1,297 @@
+{
+  "people": {
+    "noor": {
+      "name": "Noor Haddad",
+      "color": "#5b7fa8",
+      "pronouns": "she/her",
+      "work": "Meetups and events",
+      "place": "Amman",
+      "bio": "Plans the meetups. Knows where the good coffee is in every city.",
+      "avatar": "img/people/noor.webp"
+    },
+    "eli": {
+      "name": "Eli Novák",
+      "color": "#6a8f3a",
+      "pronouns": "he/him",
+      "work": "Mobile engineer",
+      "place": "Prague",
+      "bio": "Ships the apps. Tests everything on the oldest phone he can find.",
+      "avatar": "img/people/eli.webp"
+    },
+    "dev": {
+      "name": "Dev Sharma",
+      "color": "#b0563c",
+      "pronouns": "he/him",
+      "work": "Happiness Engineer",
+      "place": "Toronto",
+      "bio": "Answers the questions nobody else saw coming.",
+      "avatar": "img/people/dev.webp"
+    }
+  },
+  "sites": {
+    "design": {
+      "id": 201,
+      "name": "Dotcom Design",
+      "host": "dotcomdesign.wordpress.com",
+      "color": "#e5397a",
+      "about": "Crit, sketches and decisions from the WordPress.com design team.",
+      "posts": 1840,
+      "p2": true,
+      "icon": "img/sites/design.webp"
+    },
+    "mobile": {
+      "id": 202,
+      "name": "Mobile Releases",
+      "host": "mobilereleases.wordpress.com",
+      "color": "#0e9fb5",
+      "about": "Release trains, code freezes and store notes for the mobile apps.",
+      "posts": 612,
+      "p2": true,
+      "icon": "img/sites/mobile.webp"
+    },
+    "lisbon": {
+      "id": 203,
+      "name": "Lisbon Meetup",
+      "host": "lisbonmeetup.wordpress.com",
+      "color": "#e0a92b",
+      "about": "Flights, rooms, the schedule and the dinner sign-up for the Lisbon team meetup.",
+      "posts": 14,
+      "p2": true,
+      "icon": "img/sites/lisbon.webp"
+    }
+  },
+  "posts": {
+    "crit": {
+      "id": 2,
+      "likes": 7,
+      "likers": [
+        "lena",
+        "sam",
+        "maya"
+      ],
+      "site": "design",
+      "title": "Crit Thursday: Reader density, empty states, menu bar sketches",
+      "author": "theo",
+      "ago": "3h",
+      "read": "2 min",
+      "excerpt": "Three things on the wall this week. Thursday at 15:00 UTC, same Meet link, notes back here after.",
+      "body": [
+        "Three things on the wall this week. Thursday at 15:00 UTC, same Meet link, notes back here after.",
+        "1. Reader density. Lena has two directions for the list, one roomy and one tight. Come with opinions about the tight one.",
+        "2. Empty states for Saved and Search, the last pass before they go to Calypso.",
+        "3. @robin can you share the menu bar sketches before Thursday? Rough is fine. We mostly want to talk about how much fits under the D."
+      ],
+      "comments": [
+        {
+          "id": 11,
+          "who": "lena",
+          "text": "I'll bring both density directions. The tight one fits nine posts above the fold, which is either great or a crime.",
+          "ago": "2h",
+          "likes": 4,
+          "depth": 0
+        },
+        {
+          "id": 12,
+          "who": "robin",
+          "text": "Sketches coming tomorrow morning. Fair warning, one of them has a badge.",
+          "ago": "1h",
+          "likes": 2,
+          "depth": 1
+        },
+        {
+          "id": 13,
+          "who": "maya",
+          "text": "Can we save ten minutes for the onboarding illustrations? @theo I'll keep it short.",
+          "ago": "40m",
+          "likes": 1,
+          "depth": 0
+        },
+        {
+          "id": 14,
+          "who": "theo",
+          "text": "Done, you're first. Density goes last so it can run long.",
+          "ago": "25m",
+          "likes": 3,
+          "depth": 1
+        }
+      ],
+      "views": "212",
+      "unseen": true
+    },
+    "train": {
+      "id": 6,
+      "likes": 9,
+      "likers": [
+        "eli",
+        "theo",
+        "kofi"
+      ],
+      "site": "mobile",
+      "title": "Release train 26.1 is boarding: code freeze Friday",
+      "author": "sam",
+      "ago": "4h",
+      "read": "2 min",
+      "excerpt": "Freeze is Friday at 12:00 UTC. Release notes are due Monday, and store screenshots are on design this time.",
+      "body": [
+        "Code freeze is Friday at 12:00 UTC. Anything not merged by then rides the next train, no hard feelings.",
+        "Release notes are due Monday. If your change is something people will notice, one plain sentence is perfect.",
+        "Designers: new store screenshots are on you this time. The sizes and the shot list are in the release doc. x-posting to Dotcom Design so it doesn't get lost."
+      ],
+      "comments": [
+        {
+          "id": 41,
+          "who": "eli",
+          "text": "The offline mode fix is merged. Notes are in the doc.",
+          "ago": "2h",
+          "likes": 2,
+          "depth": 0
+        },
+        {
+          "id": 42,
+          "who": "theo",
+          "text": "Screenshots will be there Monday. cc @maya, you had the good test site.",
+          "ago": "1h",
+          "likes": 1,
+          "depth": 0
+        }
+      ],
+      "xpost": {
+        "from": "mobile",
+        "to": "design"
+      },
+      "views": "240"
+    },
+    "icons": {
+      "id": 7,
+      "likes": 5,
+      "likers": [
+        "theo",
+        "maya",
+        "eli"
+      ],
+      "site": "design",
+      "title": "Site icons, round two: start at 16px",
+      "author": "lena",
+      "ago": "6h",
+      "read": "2 min",
+      "excerpt": "Round one looked great at 64px and fell apart at 16. This round starts small and scales up.",
+      "body": [
+        "Round one looked great at 64px and fell apart at 16, which is where people actually see them.",
+        "This round starts at 16px and scales up. Strokes are thicker, joins are rounder, and every icon holds up in dark mode.",
+        "The Figma link is in the first comment. Feedback is welcome until Wednesday, then they go to @eli for the apps."
+      ],
+      "comments": [
+        {
+          "id": 61,
+          "who": "eli",
+          "text": "Checked them on a non-retina screen. The bookmark finally reads as a bookmark.",
+          "ago": "5h",
+          "likes": 2,
+          "depth": 0
+        },
+        {
+          "id": 62,
+          "who": "theo",
+          "text": "The Reader icon still looks like a sandwich to me. Is that just me?",
+          "ago": "4h",
+          "likes": 5,
+          "depth": 0
+        },
+        {
+          "id": 63,
+          "who": "lena",
+          "text": "It's just you. (It's a little bit a sandwich.)",
+          "ago": "3h",
+          "likes": 8,
+          "depth": 1
+        }
+      ],
+      "views": "58"
+    },
+    "meetup": {
+      "id": 10,
+      "likes": 12,
+      "likers": [
+        "ana",
+        "dev",
+        "theo"
+      ],
+      "site": "lisbon",
+      "title": "Lisbon meetup: flights, rooms and the Thursday dinner",
+      "author": "noor",
+      "ago": "1d",
+      "read": "3 min",
+      "excerpt": "Book flights by January 15 and arrive Sunday. Rooms are by the river. The dinner sign-up closes Friday.",
+      "body": [
+        "Hi all! We're three weeks out, so here's everything in one place.",
+        "Flights: book through the travel tool by January 15 and arrive on Sunday. Rooms are at the hotel by the river, two minutes from the coworking space.",
+        "Thursday is the team dinner, and Friday morning is the optional hike in Sintra. @robin you said you'd lead the hike group. Still up for it?",
+        "Dietary needs and the dinner sign-up are in the form. It closes Friday."
+      ],
+      "comments": [
+        {
+          "id": 71,
+          "who": "ana",
+          "text": "Arriving Saturday to beat the jet lag. Anyone up for pastéis de nata on Sunday?",
+          "ago": "20h",
+          "likes": 6,
+          "depth": 0
+        },
+        {
+          "id": 72,
+          "who": "dev",
+          "text": "Count me in for pastries and the hike.",
+          "ago": "18h",
+          "likes": 2,
+          "depth": 1
+        },
+        {
+          "id": 73,
+          "who": "robin",
+          "text": "Still up for the hike! Bring proper shoes, the last stretch is steep.",
+          "ago": "9h",
+          "likes": 4,
+          "depth": 0
+        }
+      ],
+      "views": "318",
+      "unseen": true
+    }
+  },
+  "notes": [
+    {
+      "id": "n2",
+      "kind": "mention",
+      "who": "theo",
+      "action": "mentioned you on",
+      "post": "crit",
+      "ago": "3h",
+      "text": "…@robin can you share the menu bar sketches before Thursday?",
+      "unread": true,
+      "num": 2
+    },
+    {
+      "id": "n6",
+      "kind": "like",
+      "who": "sam",
+      "action": "liked your comment on",
+      "post": "crit",
+      "comment": 12,
+      "ago": "1d",
+      "text": "",
+      "unread": false,
+      "people": [
+        "sam"
+      ],
+      "num": 6
+    }
+  ],
+  "feeds": {
+    "p2s": [
+      "train",
+      "crit",
+      "meetup",
+      "icons"
+    ]
+  }
+}

@@ -183,6 +183,9 @@ final class ReaderStore: ObservableObject {
     private var iconLookups: Set<Int> = []
     /// Where "back" goes from a single-site feed.
     private(set) var previousFeed: Feed = .blogs
+    /// The account can read Automattic's P2s: only then is there an Automattic tab.
+    @Published private(set) var hasP2s: Bool
+    private let p2Access: P2Access
 
     private let store: Store
     private var cache: [Feed: Page] = [:]
@@ -194,6 +197,11 @@ final class ReaderStore: ObservableObject {
 
     init(store: Store) {
         self.store = store
+        p2Access = P2Access(send: { [weak store] path, version, method, body in
+            guard let store else { throw CancellationError() }
+            return try await store.request(path, version: version, method: method, body: body)
+        }, defaults: Demo.isOn ? nil : .standard, assumed: Demo.isOn)
+        hasP2s = p2Access.available
         let file = Self.loadFile()
         saved = file.saved
         savedKeys = file.keys.map(Set.init)
@@ -205,7 +213,8 @@ final class ReaderStore: ObservableObject {
     /// `from` says where Back goes from a site's feed, when it isn't the feed showing now (the Reader
     /// coming back to a site's feed from Saved, which borrowed the list meanwhile).
     func show(_ feed: Feed, from parent: Feed? = nil) {
-        if let parent { previousFeed = parent }
+        let feed = feed == .p2s && !hasP2s ? .blogs : feed
+        if let parent { previousFeed = parent == .p2s && !hasP2s ? .blogs : parent }
         else if case .site = feed, !isSiteFeed { previousFeed = self.feed }
         self.feed = feed
         posts = cache[feed]?.posts ?? (feed == .saved ? saved : [])
@@ -220,6 +229,7 @@ final class ReaderStore: ObservableObject {
 
     func refresh() async {
         if sites.isEmpty { await loadSubscriptions() }
+        else if p2Access.unresolved { await checkP2s() }
         if feed == .sites { onSitesRefresh(); return }
         await syncSaves()
         let feed = self.feed
@@ -328,14 +338,42 @@ final class ReaderStore: ObservableObject {
             let blog_ID: String; let name: String?; let site_icon: String?; let is_wpforteams_site: Bool?
         }
         struct Response: Decodable { let subscriptions: [Sub] }
+        let account = p2Access.account
         guard let data = try? await store.request("read/following/mine?number=200", version: "v1.2"),
-              let res = try? JSONDecoder().decode(Response.self, from: data) else { return }
+              let res = try? JSONDecoder().decode(Response.self, from: data),
+              account == p2Access.account else { return } // signed out meanwhile: not this account's sites
         var map: [Int: ReaderSite] = [:]
         for s in res.subscriptions {
             guard let id = Int(s.blog_ID) else { continue }
             map[id] = ReaderSite(id: id, name: s.name ?? "", icon: s.site_icon, isP2: s.is_wpforteams_site ?? false)
         }
         sites = map
+        await checkP2s(since: account)
+    }
+
+    /// Whether there's an Automattic tab: from the followed sites, or WordPress.com's Automattic feed.
+    private func checkP2s(since account: Int? = nil) async {
+        if let answer = await p2Access.check(followsP2: sites.values.contains(where: \.isP2), since: account) {
+            p2sChanged(answer)
+        }
+    }
+
+    private func p2sChanged(_ answer: Bool) {
+        guard answer != hasP2s else { return }
+        hasP2s = answer
+        guard !answer else { return }
+        if previousFeed == .p2s { previousFeed = .blogs }
+        if feed == .p2s { show(.blogs) }
+    }
+
+    /// Signed out: the next account's sites and P2s are looked up again.
+    func signedOut() {
+        p2Access.reset()
+        hasP2s = false
+        sites = [:]
+        cache[.p2s] = nil
+        if previousFeed == .p2s { previousFeed = .blogs }
+        if feed == .p2s { feed = .blogs; posts = cache[.blogs]?.posts ?? [] }
     }
 
     func siteName(_ id: Int) -> String {

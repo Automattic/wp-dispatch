@@ -571,6 +571,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Signed out: nothing typed, open or found for the last account stays on screen.
     private func forgetSubscriptions() {
+        // An open post or notification belonged to the last account (maybe a private P2): it goes too.
+        clearSelection()
+        if mode == .attached { showDetail = false }
+        reader.signedOut()
         subs.reset()
         browse.reset()
         for q in [listQuery, sitesQuery, paletteQuery] { q.reset() }
@@ -715,7 +719,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// A single site's feed counts as the list it was opened from.
     private enum Stop: Equatable { case notes(unread: Bool), feed(ReaderStore.Feed), browse(BrowseTab), saved, later }
     private var stops: [Stop] {
-        [.notes(unread: false), .notes(unread: true), .feed(.blogs), .feed(.p2s), .browse(.suggested)]
+        [.notes(unread: false), .notes(unread: true), .feed(.blogs)] + (reader.hasP2s ? [.feed(.p2s)] : []) + [.browse(.suggested)]
             + (subsStyle == .palette ? [] : [.browse(.yours)]) + [.saved, .later]
     }
 

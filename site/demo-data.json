@@ -10,7 +10,8 @@
       "pronouns": "she/her",
       "work": "Product designer",
       "place": "Lisbon",
-      "bio": "Draws interfaces, bakes bread, answers email twice a day."
+      "bio": "Draws interfaces, bakes bread, answers email twice a day.",
+      "avatar": "img/people/maya.webp"
     },
     "theo": {
       "name": "Theo Brandt",
@@ -18,7 +19,8 @@
       "pronouns": "he/him",
       "work": "Design lead",
       "place": "Berlin",
-      "bio": "Runs Thursday crit. Bring sketches, not slides."
+      "bio": "Runs Thursday crit. Bring sketches, not slides.",
+      "avatar": "img/people/theo.webp"
     },
     "priya": {
       "name": "Priya Raman",
@@ -26,7 +28,8 @@
       "pronouns": "she/her",
       "work": "Engineer",
       "place": "Bengaluru",
-      "bio": "Writes code in the morning and about food at night."
+      "bio": "Writes code in the morning and about food at night.",
+      "avatar": "img/people/priya.webp"
     },
     "sam": {
       "name": "Sam Ortiz",
@@ -34,7 +37,8 @@
       "pronouns": "they/them",
       "work": "Release manager",
       "place": "Austin",
-      "bio": "Keeps the trains running on time."
+      "bio": "Keeps the trains running on time.",
+      "avatar": "img/people/sam.webp"
     },
     "jules": {
       "name": "Jules Okafor",
@@ -42,7 +46,8 @@
       "pronouns": "he/him",
       "work": "Baker, writer",
       "place": "Dublin",
-      "bio": "Kettle & Crumb. Lazy loaves for busy people."
+      "bio": "Kettle & Crumb. Lazy loaves for busy people.",
+      "avatar": "img/people/jules.webp"
     },
     "ana": {
       "name": "Ana Lima",
@@ -50,7 +55,8 @@
       "pronouns": "she/her",
       "work": "Researcher",
       "place": "São Paulo",
-      "bio": "Studies how people actually use their tabs."
+      "bio": "Studies how people actually use their tabs.",
+      "avatar": "img/people/ana.webp"
     },
     "robin": {
       "name": "Robin Park",
@@ -58,7 +64,8 @@
       "pronouns": "they/them",
       "work": "Designer",
       "place": "Portland",
-      "bio": "Writes Field Notes. Trying to make software quieter."
+      "bio": "Writes Field Notes. Trying to make software quieter.",
+      "avatar": "img/people/robin.webp"
     },
     "lena": {
       "name": "Lena Vogel",
@@ -66,7 +73,8 @@
       "pronouns": "she/her",
       "work": "Illustrator",
       "place": "Vienna",
-      "bio": "Icons, empty states and the occasional telescope review."
+      "bio": "Icons, empty states and the occasional telescope review.",
+      "avatar": "img/people/lena.webp"
     },
     "kofi": {
       "name": "Kofi Mensah",
@@ -74,7 +82,8 @@
       "pronouns": "he/him",
       "work": "Writer",
       "place": "Accra",
-      "bio": "Essays about calm technology at The Slow Web."
+      "bio": "Essays about calm technology at The Slow Web.",
+      "avatar": "img/people/kofi.webp"
     }
   },
   "sites": {
@@ -85,7 +94,8 @@
       "color": "#3858e9",
       "about": "Notes on working calmly, by Robin Park.",
       "subs": 1284,
-      "posts": 212
+      "posts": 212,
+      "icon": "img/sites/field.webp"
     },
     "slow": {
       "id": 102,
@@ -94,7 +104,8 @@
       "color": "#2f9e72",
       "about": "Essays on software that respects your attention.",
       "subs": 18420,
-      "posts": 340
+      "posts": 340,
+      "icon": "img/sites/slow.webp"
     },
     "kettle": {
       "id": 103,
@@ -103,34 +114,19 @@
       "color": "#d9822b",
       "about": "Forgiving recipes for people who forget about their dough.",
       "subs": 6310,
-      "posts": 158
+      "posts": 158,
+      "icon": "img/sites/kettle.webp"
     },
     "orbit": {
       "id": 104,
+      "following": false,
       "name": "Orbit Weekly",
       "host": "orbitweekly.net",
       "color": "#7a5af8",
       "about": "Backyard astronomy, one clear night at a time.",
       "subs": 2975,
-      "posts": 96
-    },
-    "design": {
-      "id": 201,
-      "name": "+design",
-      "host": "design.p2",
-      "color": "#e5397a",
-      "about": "Crit notes, sketches and decisions from the design team.",
-      "posts": 640,
-      "p2": true
-    },
-    "mobile": {
-      "id": 202,
-      "name": "+mobile",
-      "host": "mobile.p2",
-      "color": "#0e9fb5",
-      "about": "Release trains and mobile app news.",
-      "posts": 412,
-      "p2": true
+      "posts": 96,
+      "icon": "img/sites/orbit.webp"
     }
   },
   "posts": {
@@ -189,45 +185,6 @@
         }
       ],
       "views": "412"
-    },
-    "crit": {
-      "id": 2,
-      "likes": 4,
-      "likers": [
-        "lena",
-        "sam"
-      ],
-      "site": "design",
-      "title": "Design crit, week 42",
-      "author": "theo",
-      "ago": "3h",
-      "read": "2 min",
-      "excerpt": "Agenda for Thursday: onboarding illustrations, the new empty states, and menu bar sketches.",
-      "body": [
-        "Agenda for Thursday's crit, in order:",
-        "1. Onboarding illustrations, final pass. 2. Empty states for search and saved items.",
-        "3. @robin can you share the menu bar sketches before Thursday? Rough is fine. We mostly want to talk about density."
-      ],
-      "comments": [
-        {
-          "id": 11,
-          "who": "lena",
-          "text": "I'll bring the empty states. Two directions, one weird.",
-          "ago": "2h",
-          "likes": 4,
-          "depth": 0
-        },
-        {
-          "id": 12,
-          "who": "robin",
-          "text": "Sketches coming tomorrow morning.",
-          "ago": "1h",
-          "likes": 2,
-          "depth": 1
-        }
-      ],
-      "views": "96",
-      "unseen": true
     },
     "sourdough": {
       "id": 3,
@@ -330,59 +287,6 @@
       "comments": [],
       "views": "860"
     },
-    "train": {
-      "id": 6,
-      "likes": 6,
-      "likers": [
-        "kofi",
-        "theo"
-      ],
-      "site": "mobile",
-      "title": "Release train 4.2 is boarding",
-      "author": "sam",
-      "ago": "4h",
-      "read": "2 min",
-      "excerpt": "Code freeze Friday. Release notes due Monday. Here's the checklist.",
-      "body": [
-        "Code freeze is Friday at noon. Anything not merged by then rides the next train, no hard feelings.",
-        "Release notes are due Monday. If your change is user-visible, a single plain sentence is perfect."
-      ],
-      "comments": [
-        {
-          "id": 41,
-          "who": "kofi",
-          "text": "Notes for the offline mode fix are in the doc.",
-          "ago": "2h",
-          "likes": 1,
-          "depth": 0
-        }
-      ],
-      "xpost": {
-        "from": "mobile",
-        "to": "design"
-      },
-      "views": "240"
-    },
-    "icons": {
-      "id": 7,
-      "likes": 3,
-      "likers": [
-        "theo",
-        "maya"
-      ],
-      "site": "design",
-      "title": "Icon refresh: round two",
-      "author": "lena",
-      "ago": "6h",
-      "read": "2 min",
-      "excerpt": "Thinner strokes, rounder joins. Feedback welcome until Wednesday.",
-      "body": [
-        "Round two of the icon refresh is up. Strokes are thinner and the joins are rounder.",
-        "Feedback welcome until Wednesday."
-      ],
-      "comments": [],
-      "views": "58"
-    },
     "focaccia": {
       "id": 8,
       "likes": 14,
@@ -423,15 +327,26 @@
       "site": "slow",
       "title": "Notifications are a design material",
       "author": "kofi",
-      "ago": "6d",
+      "ago": "3h",
       "read": "5 min",
       "excerpt": "Every ping is a decision someone made about your attention. We can make better ones.",
       "body": [
         "Every ping is a decision someone made about your attention, usually without asking you.",
-        "Treat notifications like any other material: choose them on purpose, and use as few as you can."
+        "Treat notifications like any other material: choose them on purpose, and use as few as you can.",
+        "Robin Park put it best on Field Notes: skim first, read second. @robin, I'm stealing that for my talk next month."
       ],
-      "comments": [],
-      "views": "5.6K"
+      "comments": [
+        {
+          "id": 81,
+          "who": "lena",
+          "text": "Saving this for the next time someone asks for a badge on everything.",
+          "ago": "2h",
+          "likes": 3,
+          "depth": 0
+        }
+      ],
+      "views": "5.6K",
+      "unseen": true
     }
   },
   "notes": [
@@ -449,11 +364,11 @@
     {
       "id": "n2",
       "kind": "mention",
-      "who": "theo",
+      "who": "kofi",
       "action": "mentioned you on",
-      "post": "crit",
+      "post": "material",
       "ago": "3h",
-      "text": "…@robin can you share the menu bar sketches before Thursday?",
+      "text": "…@robin, I'm stealing that for my talk next month.",
       "unread": true,
       "num": 2
     },
@@ -502,8 +417,8 @@
       "kind": "like",
       "who": "sam",
       "action": "liked your comment on",
-      "post": "crit",
-      "comment": 12,
+      "post": "sourdough",
+      "comment": 22,
       "ago": "1d",
       "text": "",
       "unread": false,
@@ -519,11 +434,6 @@
       "sourdough",
       "scopes",
       "inbox"
-    ],
-    "p2s": [
-      "train",
-      "crit",
-      "icons"
     ]
   }
 }
