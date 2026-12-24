@@ -86,6 +86,8 @@ final class Store: ObservableObject {
     private(set) var userID: Int?
     /// Why the last Sign Out didn't happen. Its own state, shown on every tab, so a refresh can't clear it.
     @Published private(set) var signOutError: String?
+    /// Who's signed in, as Settings shows it: "Shaun Andrews (@shaunandrews)".
+    @Published private(set) var account: String?
 
     /// True when a token we had stopped working (expired or revoked), so setup says "reconnect".
     @Published private(set) var sessionExpired = false
@@ -155,6 +157,7 @@ final class Store: ObservableObject {
         signOutError = nil
         token = nil
         userID = nil
+        account = nil
         mentionTerms = []
         notes = []
         clearPages()
@@ -203,6 +206,7 @@ final class Store: ObservableObject {
         guard let data = try? await request("me?fields=ID,username,display_name"),
               let me = try? JSONDecoder().decode(Me.self, from: data), token == asked else { return }
         userID = me.ID
+        account = me.display_name.isEmpty ? "@\(me.username)" : "\(me.display_name) (@\(me.username))"
         var terms = ["@" + me.username, me.display_name]
         if let first = me.display_name.split(separator: " ").first, first.count > 2 { terms.append(String(first)) }
         mentionTerms = terms
