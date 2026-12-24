@@ -109,7 +109,7 @@ struct Subscription: Identifiable, Hashable, Decodable {
 }
 
 /// A site found by its address or by name, before (or after) you follow it.
-struct SiteCandidate: Identifiable, Hashable {
+struct SiteCandidate: Identifiable, Hashable, Codable {
     var feedID: Int?
     var blogID: Int?
     var name: String

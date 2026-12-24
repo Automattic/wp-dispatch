@@ -1,10 +1,10 @@
 import SwiftUI
 
 // MARK: - Managing what you follow
-// Three ways to try, picked in ⋯ → Subscriptions (`PanelController.subsStyle`):
-//   A. a Following list in the Reader (the people button in its filter row),
-//   B. a Sites tab with a page per site in the reader pane,
-//   C. a ⌘N palette over any tab.
+// Three ways to try, picked in the gear menu → Subscriptions (`PanelController.subsStyle`):
+//   A. a Following list, under Browse's Your sites,
+//   B. a Sites list there, with a page per site in the reader pane,
+//   C. a ⌘N palette over any place (Browse has only Suggested).
 // All three use `SubscriptionStore` and the pieces below.
 
 /// What's typed in a follow field: an address is looked up, a name is searched on WordPress.com.
@@ -246,7 +246,9 @@ struct CandidateRow: View {
                 }
                 Spacer(minLength: 4)
                 if action == nil || about {
+                    // Until your list is in (Browse's rows from disk), it can't say whether you follow it.
                     FollowButton(following: following, busy: busy) { toggle(following) }
+                        .disabled(!subs.loaded)
                 }
             }
         }
@@ -374,32 +376,7 @@ struct GroupTitle: View {
     }
 }
 
-// MARK: - A. Following list in the Reader
-
-/// The filter row while the Following list is open: back, "Following", and how many.
-struct FollowingHeader: View {
-    @EnvironmentObject var subs: SubscriptionStore
-    @EnvironmentObject var c: PanelController
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { c.followingOpen = false } } label: {
-                Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Color.primary.opacity(0.07)))
-            }
-            .buttonStyle(.plain)
-            .help("Back (esc)")
-            Text("Following").font(.system(size: 13, weight: .semibold))
-            if subs.loaded {
-                Text(subs.subs.count == 1 ? "1 site" : "\(subs.subs.count) sites")
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
-            }
-            Spacer()
-            BrowseButton()
-        }
-    }
-}
+// MARK: - A. Following list, Browse's Your sites
 
 struct FollowingList: View {
     @EnvironmentObject var subs: SubscriptionStore
@@ -413,7 +390,7 @@ struct FollowingList: View {
             FollowField(placeholder: "Follow a site: paste its address", text: $query.text, focused: $focused)
                 .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 8)
                 .onSubmit { if let cand = query.candidate, subs.subscription(for: cand) == nil { follow(cand) } }
-                .onKeyPress(.escape) { if query.text.isEmpty { c.followingOpen = false } else { query.clear() }; return .handled }
+                .onKeyPress(.escape) { query.clear(); focused = false; return .handled }
             Divider().opacity(0.6)
             SubsBanner()
             ScrollView {
@@ -493,7 +470,7 @@ struct FollowingList: View {
     }
 }
 
-// MARK: - B. Sites tab
+// MARK: - B. Sites list, Browse's Your sites
 
 struct SitesList: View {
     @EnvironmentObject var subs: SubscriptionStore
@@ -508,7 +485,6 @@ struct SitesList: View {
                 FollowField(placeholder: "Find a site or paste an address", text: $query.text, focused: $focused)
                     .onSubmit { if let cand = query.candidate { c.showSitePage(cand) } }
                     .onKeyPress(.escape) { query.clear(); focused = false; return .handled }
-                BrowseButton()
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 8)
             Divider().opacity(0.6)

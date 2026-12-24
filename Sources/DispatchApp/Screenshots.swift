@@ -13,17 +13,25 @@ enum Screenshots {
             Task { await tryBrowse(controller, into: URL(fileURLWithPath: dir)) }
             return
         }
+        if let file = ProcessInfo.processInfo.environment["DISPATCH_TIME_BROWSE"] {
+            Task { await timeBrowse(controller, into: URL(fileURLWithPath: file)) }
+            return
+        }
+        if let dir = ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL"] {
+            Task { await tryRail(controller, into: URL(fileURLWithPath: dir)) }
+            return
+        }
         guard let scene = ProcessInfo.processInfo.environment["DISPATCH_SCENE"] else { return }
         Task {
             try? await Task.sleep(for: .seconds(1))
             controller.showPanel()
             controller.switchSection(.reader)
             controller.reader.show(.blogs)
-            // The three ways to manage follows (⋯ → Subscriptions). These list sites you follow,
+            // The three ways to manage follows (gear → Subscriptions). These list sites you follow,
             // P2s included, so they're for checking a change locally, not for the website.
             switch scene {
-            case "following": controller.subsStyle = .list; controller.followingOpen = true; return
-            case "sites": controller.subsStyle = .sites; controller.reader.show(.sites); return
+            case "following": controller.subsStyle = .list; controller.switchSection(.browse); controller.showBrowse(.yours); return
+            case "sites": controller.subsStyle = .sites; controller.switchSection(.browse); controller.showBrowse(.yours); return
             case "palette": controller.subsStyle = .palette; controller.paletteOpen = true; return
             default: break
             }
@@ -43,7 +51,7 @@ enum Screenshots {
 }
 
 extension Screenshots {
-    /// `DISPATCH_TRY_SUBS=<folder>`: walks all three ways to follow (⋯ → Subscriptions) on the signed-in
+    /// `DISPATCH_TRY_SUBS=<folder>`: walks all three ways to follow (gear → Subscriptions) on the signed-in
     /// account and draws each step to `<folder>/<step>.png`, without the screen or a mouse. Only with
     /// `DISPATCH_TRY_FOLLOW=1` does it follow `DISPATCH_TRY_ADDRESS` (daringfireball.net) in each and
     /// unfollow it again, and then only when the whole list loaded and doesn't have it already; it only
@@ -103,7 +111,8 @@ extension Screenshots {
         c.subsStyle = .list
         c.reader.show(.blogs)
         await shot("a1-reader")
-        c.followingOpen = true
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("a2-following", after: 6) // icons found on the sites themselves take a moment
         c.listQuery.text = "zeldman"
         await shot("a3-search", after: 4)
@@ -115,9 +124,9 @@ extension Screenshots {
             note("A: \(s.name) notify \(s.notifyPosts) email \(s.emailFrequency?.rawValue ?? "off") comments \(s.emailComments)")
         }
 
-        // B: the Sites tab and a site's page.
+        // B: the Sites list (Browse → Your sites) and a site's page.
         c.subsStyle = .sites
-        c.reader.show(.sites)
+        c.showBrowse(.yours)
         await shot("b1-sites")
         if let first = c.subs.byNewest.first(where: \.hasSettings) {
             c.showSitePage(first.candidate)
@@ -150,10 +159,73 @@ extension Screenshots {
 }
 
 extension Screenshots {
+    /// `DISPATCH_TRY_RAIL=<folder>`: draws every place on the rail, in the menu bar panel and as a window,
+    /// light and dark, from the signed-in account, to `<folder>/<panel|window>-<place>-<light|dark>.png`.
+    /// Offscreen: nothing opens on screen. It only reads: the post it opens is one you've already seen,
+    /// so nothing is marked seen, and no notification is opened (that would mark it read).
+    static func tryRail(_ c: PanelController, into dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let place = c.section, style = c.subsStyle
+
+        await wait(1.5)
+        await c.store.refresh()
+        await c.subs.load()
+        await c.browse.load(c.subs)
+        for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let appearance = NSAppearance(named: look)
+            func shot(_ file: String, window: Bool = false, after s: Double = 2.5) async {
+                await wait(s)
+                await c.snapshot(to: dir.appendingPathComponent("\(file)-\(name).png"), height: window ? nil : 620,
+                                 asWindow: window, appearance: appearance)
+            }
+            for section in PanelController.Section.allCases {
+                c.switchSection(section)
+                if section == .browse { c.showBrowse(.suggested) }
+                if section == .reader { c.reader.show(.blogs) }
+                await shot("panel-\(section.rawValue)")
+            }
+            c.switchSection(.reader)
+            c.reader.show(.blogs)
+            await wait(3)
+            if let post = c.reader.posts.first(where: { c.reader.isSeen($0) && !$0.isXPost }) {
+                c.select(post)
+                await shot("panel-reader-post", after: 4)
+                await shot("window-reader-post", window: true, after: 0.5)
+                c.closeDetail()
+            }
+            c.switchSection(.notifications)
+            await shot("window-notifications", window: true)
+            c.switchSection(.browse)
+            c.showBrowse(.suggested)
+            await shot("window-browse", window: true)
+            c.switchSection(.saved)
+            await shot("window-saved", window: true)
+            c.switchSection(.later)
+            await shot("window-later", window: true)
+            if style != .palette {
+                c.showBrowse(.yours)
+                await shot("panel-browse-your-sites", after: 4)
+                c.showBrowse(.suggested)
+            }
+        }
+        c.switchSection(place)
+        // DISPATCH_TRY_RAIL_LIVE=1: then pops out into the real window for 8 seconds, so the traffic lights
+        // can be captured (`screencapture -l`, its number in window.txt), and puts it back.
+        if ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL_LIVE"] == "1" {
+            c.detach()
+            await wait(1)
+            let number = NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.windowNumber ?? 0
+            try? "\(number)".write(to: dir.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            await wait(8)
+            c.attach(show: false)
+        }
+    }
+
     /// `DISPATCH_TRY_BROWSE=<folder>`: opens Browse from all three ways to follow on the signed-in account
     /// and draws each to `<folder>/<step>.png`. It only looks, unless `DISPATCH_TRY_FOLLOW=1`: then it
     /// follows the first recommended site, with Browse's own Follow call, and Undoes it straight away,
-    /// only when your whole list loaded and doesn't have it. ⋯ → Subscriptions is put back as it was.
+    /// only when your whole list loaded and doesn't have it. gear → Subscriptions is put back as it was.
     static func tryBrowse(_ c: PanelController, into dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var log: [String] = []
@@ -176,12 +248,12 @@ extension Screenshots {
             note("\(title): \(sites.prefix(8).map(\.name)); with an icon from WordPress.com: \(sites.filter { $0.icon != nil }.count) of \(sites.count); followed shown: \(sites.filter { c.subs.subscription(for: $0) != nil }.count)")
         }
 
-        // A: Following list → Browse.
+        // A: Browse → Your sites, then Suggested.
         c.subsStyle = .list
-        c.reader.show(.blogs)
-        c.followingOpen = true
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("a1-following", after: 2)
-        c.browseOpen = true
+        c.showBrowse(.suggested)
         await shot("a2-browse", after: 6) // icons found on the sites themselves take a moment
         await c.snapshot(to: dir.appendingPathComponent("a2-browse-all.png"), height: 2000)
         if let t = c.browse.topics.dropFirst(2).first {
@@ -212,11 +284,12 @@ extension Screenshots {
             } catch { note("follow failed: \(error.localizedDescription)") }
         }
 
-        // B: Sites tab → Browse.
+        // B: Browse → Your sites, then Suggested.
         c.subsStyle = .sites
-        c.reader.show(.sites)
+        c.switchSection(.browse)
+        c.showBrowse(.yours)
         await shot("b1-sites", after: 2)
-        c.browseOpen = true
+        c.showBrowse(.suggested)
         await shot("b2-browse")
 
         // C: ⌘N palette, nothing typed, over Notifications.
@@ -230,5 +303,65 @@ extension Screenshots {
         c.switchSection(.reader)
         c.hidePanel()
         note("done")
+    }
+}
+
+extension Screenshots {
+    /// `DISPATCH_TIME_BROWSE=<file>`: times Browse's Suggested list loading from nothing, as on a fresh launch,
+    /// on the signed-in account, three times, and writes the times to `<file>`. Read-only: it follows nothing.
+    /// Each round uses new stores, so nothing loaded earlier in memory helps. Round 1 has nothing on disk
+    /// either (a first launch); rounds 2 and 3 have what round 1 left there (a relaunch). It keeps its own
+    /// copy of the lists in a temporary folder, so the app's own is untouched.
+    static func timeBrowse(_ c: PanelController, into file: URL) async {
+        var log: [String] = []
+        func note(_ s: String) {
+            log.append(s)
+            try? log.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        }
+        let send: SubscriptionStore.Send = { [store = c.store] path, version, method, body in
+            try await store.request(path, version: version, method: method, body: body)
+        }
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("dispatch-time-browse.json")
+        try? FileManager.default.removeItem(at: cache)
+        try? await Task.sleep(for: .seconds(2))
+        for round in 1...3 {
+            let subs = SubscriptionStore(send: send), browse = BrowseStore(send: send, cacheURL: cache, owner: { [store = c.store] in store.userID })
+            let start = Date()
+            func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
+            var seen: [String: Int] = [:]
+            // Watches what the list would show, every 20 ms, while it loads.
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    if seen["first"] == nil, browse.picks?.isEmpty == false || browse.recommended?.isEmpty == false { seen["first"] = ms() }
+                    if seen["picks"] == nil, browse.picks != nil { seen["picks"] = ms() }
+                    if seen["recommended"] == nil, browse.recommended != nil { seen["recommended"] = ms() }
+                    if seen["topics"] == nil, !browse.topics.isEmpty { seen["topics"] = ms() }
+                    if seen["topic"] == nil, let t = browse.topic, browse.topicSites[t.slug] != nil { seen["topic"] = ms() }
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            await browse.load(subs)
+            let total = ms()
+            try? await Task.sleep(for: .milliseconds(60))
+            watch.cancel()
+            note("round \(round): first rows \(seen["first"] ?? -1) ms, Editor's picks \(seen["picks"] ?? -1), Recommended \(seen["recommended"] ?? -1), topics \(seen["topics"] ?? -1), first topic's sites \(seen["topic"] ?? -1), done \(total) ms; following \(subs.subs.count)")
+        }
+        // Each call alone, for where the time goes.
+        let b = BrowseStore(send: send), s = SubscriptionStore(send: send)
+        func time(_ name: String, _ work: () async -> Void) async {
+            let t = Date(); await work(); note("  \(name): \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+        }
+        note("calls one at a time:")
+        await time("your following list (all pages)") { await s.load() }
+        await time("Editor's picks") { _ = await b.fetchPicks() }
+        await time("Recommended") { _ = await b.fetchRecommended() }
+        await time("topics") { _ = await b.fetchTopics() }
+        await time("topics, then the first topic's sites") { if let t = await b.fetchTopics()?.first { _ = await b.fetchTopic(t.slug) } }
+        for n in [20, 10] {
+            await time("Editor's picks, \(n) instead of 40") { _ = try? await send("freshly-pressed?number=\(n)&meta=site", "v1.2", "GET", nil) }
+        }
+        await time("Editor's picks, 40 without meta=site") { _ = try? await send("freshly-pressed?number=40", "v1.2", "GET", nil) }
+        try? FileManager.default.removeItem(at: cache)
+        note("end")
     }
 }

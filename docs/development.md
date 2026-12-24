@@ -29,7 +29,7 @@ There's no Xcode project. It's a SwiftPM executable (`Package.swift`) that `buil
 | `swift build` | Compile only, to check for errors fast. |
 | `swift test` | The unit tests in `Tests/DispatchAppTests`. |
 | `./build.sh` | Universal (Apple silicon and Intel) release build into `build/Dispatch.app`, with Sparkle embedded and signed. |
-| `./build.sh --install` | The same, then moves it into `~/Applications` and registers it with LaunchServices. A running copy keeps the old build until it restarts: use ⋯ → **Restart**. |
+| `./build.sh --install` | The same, then moves it into `~/Applications` and registers it with LaunchServices. A running copy keeps the old build until it restarts: use the gear → **Restart**. |
 | `SIGN_IDENTITY="Developer ID Application: …" ./build.sh` | Signs with a real certificate and the hardened runtime instead of ad-hoc. |
 | `./tools/icon/make.sh` | Redraws the app icon from `tools/icon/draw.swift` (a D whose corner is a speech-bubble tail, white on WordPress blue) into `Resources/AppIcon.icns`, plus the website's `icon.png` and `favicon.png`. |
 
@@ -59,9 +59,10 @@ kill <pid>; open ~/Applications/Dispatch.app
 |---|---|
 | `~/Library/Application Support/Dispatch/credentials.json` | Sign-in token and its expiry (0600). |
 | `~/Library/Application Support/Dispatch/reader.json` | A cache of your saved posts (they live on WordPress.com). |
+| `~/Library/Caches/com.automattic.dispatch/browse.json` | Browse's last Suggested lists, shown at once on the next open. Removed at sign-out. |
 | `defaults read com.automattic.dispatch` | Panel height, window frame, last section, the Unread filter, Sparkle's state (`SU*`). |
 
-To sign out completely, use ⋯ → **Sign Out**, or delete `credentials.json`. If Dispatch can't remove the token from disk, it stays signed in and says so above the list on every tab; Try Again retries the sign-out. Never print the token in logs or chat.
+To sign out completely, use the gear → **Sign Out**, or delete `credentials.json`. If Dispatch can't remove the token from disk, it stays signed in and says so above the list on every tab; Try Again retries the sign-out. Never print the token in logs or chat.
 
 ## Checking your change
 

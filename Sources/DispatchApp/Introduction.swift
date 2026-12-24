@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - First run
 
-/// The introduction, once, after the first sign-in (and again from ⋯ → Show Introduction), in
-/// three steps: what Dispatch is and its three places; reading, replying and reminders; the
+/// The introduction, once, after the first sign-in (and again from the gear → Show Introduction), in
+/// three steps: what Dispatch is and its places on the rail; reading, replying and reminders; the
 /// keyboard and settings. A panel docked under the list, which makes room for it. While a step talks
 /// about part of the panel, that part glows (`PanelController.introSpot`).
 struct Introduction: View {
@@ -14,12 +14,12 @@ struct Introduction: View {
     private struct Step { let symbol: String; let title: String; let text: String; var spot: PanelController.IntroSpot? }
     private let steps: [Step] = [
         Step(symbol: "sparkles", title: "Welcome to Dispatch",
-             text: "Your WordPress.com notifications, the blogs you follow and your P2s, in the menu bar. Notifications, Reader and Later are your three places; click anything to read it right here.",
+             text: "Your WordPress.com notifications, the blogs you follow and your P2s, in the menu bar. Notifications, Reader, Browse, Saved and Later are down the left; click anything to read it right here.",
              spot: .tabs),
         Step(symbol: "bubble.left.and.bubble.right", title: "Read, reply, come back later",
              text: "Like, save, comment and reply without a browser, on your real WordPress.com account. Mentions and replies arrive as Mac notifications, and Remind Me brings anything back later."),
         Step(symbol: "keyboard", title: "Fast, and yours",
-             text: "← and → walk your lists, ↑ and ↓ move through one, and ? shows every shortcut. Pop Dispatch out into a window, or tune it in ⋯.",
+             text: "← and → walk your lists, ↑ and ↓ move through one, and ? shows every shortcut. Pop Dispatch out into a window, or tune it with the gear.",
              spot: .chrome),
     ]
 

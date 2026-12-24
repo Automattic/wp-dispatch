@@ -2,50 +2,9 @@ import SwiftUI
 
 // MARK: - Browse
 // Popular and recommended sites (`BrowseStore`). `BrowseList` is the whole view: it loads its own lists,
-// shows its own Undo banner and scrolls by itself, so it can sit anywhere, including a tab of its own.
-// Today three small entry points open it: A's Following header and B's Sites tab have a `BrowseButton`
-// (setting `PanelController.browseOpen`), and C's palette shows it while its field is empty. A row opens
-// the site's page in the reader pane (`onOpen`), to read before following; Follow follows at once, with Undo.
-
-/// The Browse button in A's Following header and beside B's field.
-struct BrowseButton: View {
-    @EnvironmentObject var c: PanelController
-
-    var body: some View {
-        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { c.browseOpen = true } } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold))
-                Text("Browse")
-            }
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help("Popular and recommended sites to follow")
-    }
-}
-
-/// The filter row while Browse is open in A or B: back, and "Browse".
-struct BrowseHeader: View {
-    @EnvironmentObject var c: PanelController
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { c.browseOpen = false } } label: {
-                Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Color.primary.opacity(0.07)))
-            }
-            .buttonStyle(.plain)
-            .help("Back (esc)")
-            Text("Browse").font(.system(size: 13, weight: .semibold))
-            Spacer()
-        }
-    }
-}
+// shows its own Undo banner and scrolls by itself. It is Browse's Suggested list (a place on the rail), and
+// C's palette shows it while its field is empty. A row opens the site's page in the reader pane (`onOpen`),
+// to read before following; Follow follows at once, with Undo.
 
 struct BrowseList: View {
     @EnvironmentObject var subs: SubscriptionStore
