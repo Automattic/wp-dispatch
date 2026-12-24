@@ -19,6 +19,8 @@ final class Updates {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "sleep 0.6; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        // /bin/sh is always there. If it somehow can't start, quitting is still half of what
+        // Restart asked for, and opening the app again by hand finishes it.
         try? p.run()
         NSApp.terminate(nil)
     }

@@ -13,7 +13,7 @@ final class ImagePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDele
     private var showing = 0
 
     nonisolated private static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dispatch-images", isDirectory: true)
-    private static let largest = 50_000_000
+    nonisolated private static let largest = 50_000_000
 
     /// Private P2 images shouldn't outlive the session.
     nonisolated static func clearDownloads() { try? FileManager.default.removeItem(at: folder) }
@@ -72,6 +72,7 @@ final class ImagePreview: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDele
         let base = url.lastPathComponent.filter { $0.isLetter || $0.isNumber || "-_.".contains($0) }
         let name = base.isEmpty || base.hasPrefix(".") ? "image" : base
         let dir = Self.folder.appendingPathComponent("\(abs(address.hashValue))", isDirectory: true)
+        // A failed write below returns nil: that image is left out of Quick Look, the rest still show.
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(name)
         guard (try? data.write(to: file)) != nil else { return nil }

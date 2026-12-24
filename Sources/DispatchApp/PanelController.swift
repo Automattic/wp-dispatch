@@ -64,7 +64,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Bumped to ask the visible list to scroll to its top.
     @Published private(set) var scrollToTopRequest = 0
     @Published var unreadOnly = UserDefaults.standard.bool(forKey: "unreadOnly") {
-        didSet { UserDefaults.standard.set(unreadOnly, forKey: "unreadOnly") }
+        didSet { if !Demo.isOn { UserDefaults.standard.set(unreadOnly, forKey: "unreadOnly") } }
     }
     /// A Dock icon even while Dispatch lives in the menu bar. As a window it always has one.
     @Published var showInDock = UserDefaults.standard.bool(forKey: "showInDock") {
@@ -186,6 +186,12 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             }
         }.store(in: &bag)
 
+        // An error line or the session-expired copy changes the signed-out panel's height.
+        store.$error.combineLatest(store.$sessionExpired).dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self, self.mode == .attached, !self.store.isConnected, self.panel.isVisible else { return }
+            self.animate(self.panel, to: self.attachedFrame(), duration: 0.2)
+        }.store(in: &bag)
+
         if section == .reader { Task { await reader.refresh() } }
 
         NotificationCenter.default.publisher(for: .openSite).sink { [weak self] note in
@@ -195,10 +201,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             // Not `self?.handleKey(event) ?? event`: a handled key returns nil, and `??`
             // would turn that back into the event, which then beeps as unhandled.
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.handleKey(event)
+            // Answers handled or not rather than the event: NSEvent isn't Sendable, so it can't
+            // be handed back out of the main actor. `handleKey` only ever returns `e` or nil.
+            let handled = MainActor.assumeIsolated {
+                guard let self else { return false }
+                return self.handleKey(event) == nil
             }
+            return handled ? nil : event
         }
     }
 
@@ -311,11 +320,18 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         let vis = screen.visibleFrame
         let connected = store.isConnected
         let w = width ?? (listWidth + (showDetail && connected ? detailWidth + 1 : 0))
-        let h = connected ? min(max(panelHeight, 320), vis.height - 16) : 150
+        let h = connected ? min(max(panelHeight, 320), vis.height - 16) : setupHeight
 
         let listX = min(icon.midX - listWidth / 2, vis.maxX - 8 - listWidth)
         let x = max(listX + listWidth - w, vis.minX + 8)
         return NSRect(x: x, y: vis.maxY - 6 - h, width: w, height: h)
+    }
+
+    /// The signed-out panel is as tall as its content: no dead space under the Connect button.
+    var setupHeight: CGFloat {
+        let host = NSHostingView(rootView: SetupView().environmentObject(store).frame(width: listWidth))
+        host.appearance = panel.effectiveAppearance
+        return ceil(host.fittingSize.height)
     }
 
     func showPanel() {

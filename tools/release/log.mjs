@@ -5,17 +5,22 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
-const site = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
+// Pass a folder to build a copy of the site's log instead (release.sh's dry run does).
+const site = process.argv[2] ? path.resolve(process.argv[2]) : path.join(path.dirname(fileURLToPath(import.meta.url)), "../../site");
 const appcast = fs.readFileSync(path.join(site, "appcast.xml"), "utf8");
 const releases = [...appcast.matchAll(/<item>[\s\S]*?<\/item>/g)].map(([item]) => ({
   version: item.match(/<sparkle:shortVersionString>([^<]+)/)?.[1],
   date: new Date(item.match(/<pubDate>([^<]+)/)?.[1]),
 })).filter((r) => r.version);
 
-// The appcast keeps only the newest few; older releases still have their notes.
+// The appcast has only the newest release; older ones keep the date the log already shows.
+const logFile = path.join(site, "releases", "index.html");
+const oldLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
+const shown = Object.fromEntries([...oldLog.matchAll(/<article id="v([^"]+)">\s*<h2>[^<]*<\/h2>\s*(<time [^>]*>[^<]*<\/time>)?/g)]
+  .map(([, v, time]) => [v, time ?? ""]));
 for (const file of fs.readdirSync(path.join(site, "releases"))) {
   const version = file.match(/^Dispatch-(\d+\.\d+\.\d+)\.html$/)?.[1];
-  if (version && !releases.some((r) => r.version === version)) releases.push({ version, date: null });
+  if (version && !releases.some((r) => r.version === version)) releases.push({ version, date: null, time: shown[version] ?? "" });
 }
 const parts = (v) => v.split(".").map(Number);
 releases.sort((a, b) => { const x = parts(a.version), y = parts(b.version); return y[0] - x[0] || y[1] - x[1] || y[2] - x[2]; });
@@ -63,6 +68,8 @@ const html = `<!doctype html>
   article ul { padding-left: 20px; margin: 14px 0 0; }
   article li { margin: 0 0 8px; }
   article p { margin: 14px 0 0; }
+  h1, h2 { text-wrap: balance; } /* no word alone on a line */
+  .lede, article li, article p { text-wrap: pretty; }
   kbd { font: 600 0.82em/1 -apple-system, sans-serif; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--line); border-bottom-width: 2px; }
 </style>
 </head>
@@ -73,10 +80,10 @@ const html = `<!doctype html>
 </div></header>
 <main>
   <h1>What's new</h1>
-  <p class="lede">Every release of Dispatch, newest first. Dispatch updates itself, so you'll get these on your Mac within a day. (New downloads are paused while Dispatch gets signed by Apple.)</p>
+  <p class="lede">Every release of Dispatch, newest first. Dispatch updates itself, so you'll get these on your Mac within a day. (For now, Dispatch is only for Automatticians.)</p>
 ${releases.map((r) => `  <article id="v${r.version}">
     <h2>Dispatch ${r.version}</h2>
-    ${r.date ? `<time datetime="${r.date.toISOString().slice(0, 10)}">${day(r.date)}</time>` : ""}
+    ${r.date ? `<time datetime="${r.date.toLocaleDateString("en-CA")}">${day(r.date)}</time>` : r.time ?? ""}
     ${notes(r.version)}
   </article>`).join("\n")}
 </main>
@@ -84,4 +91,4 @@ ${releases.map((r) => `  <article id="v${r.version}">
 </html>
 `;
 fs.writeFileSync(path.join(site, "releases", "index.html"), html);
-console.log(`Wrote site/releases/index.html (${releases.length} releases)`);
+console.log(`Wrote ${path.relative(process.cwd(), path.join(site, "releases", "index.html"))} (${releases.length} releases)`);
