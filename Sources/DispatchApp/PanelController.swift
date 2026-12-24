@@ -86,8 +86,54 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         didSet { UserDefaults.standard.set(opensAsWindow, forKey: "opensAsWindow") }
     }
 
+    /// Which way to manage the sites you follow (⋯ → Subscriptions). Three to try side by side:
+    /// A, a Following list in the Reader; B, a Sites tab with a page per site; C, a ⌘N palette.
+    enum SubsStyle: String, CaseIterable {
+        case list, sites, palette
+        var title: String {
+            switch self {
+            case .list: "A · Following List"
+            case .sites: "B · Sites Tab"
+            case .palette: "C · Quick Follow (⌘N)"
+            }
+        }
+    }
+
+    @Published var subsStyle = SubsStyle(rawValue: UserDefaults.standard.string(forKey: "subsStyle") ?? "") ?? .list {
+        didSet {
+            UserDefaults.standard.set(subsStyle.rawValue, forKey: "subsStyle")
+            followingOpen = false
+            browseOpen = false
+            paletteOpen = false
+            if sitePage != nil { closeDetail() }
+            if subsStyle != .sites { reader.forgetSites() }
+        }
+    }
+    /// A: the Following list is showing in place of the Reader's posts.
+    @Published var followingOpen = false {
+        didSet { if !followingOpen { browseOpen = false } }
+    }
+    /// Browse (popular and recommended sites) is open over A's Following list or B's Sites tab.
+    /// C shows it in the palette while nothing is typed.
+    @Published var browseOpen = false
+    /// Browse is what the list shows right now.
+    var browsing: Bool {
+        browseOpen && section == .reader
+            && (subsStyle == .list ? followingOpen : subsStyle == .sites && reader.feed == .sites)
+    }
+    /// C: the ⌘N palette is open. It opens empty.
+    @Published var paletteOpen = false {
+        didSet { if paletteOpen && !oldValue { paletteQuery.text = "" } }
+    }
+    /// What's typed in each direction's field, kept while you look elsewhere.
+    let listQuery = FollowQuery(), sitesQuery = FollowQuery(), paletteQuery = FollowQuery()
+    /// B: a site's page is open in the reader pane.
+    @Published private(set) var sitePage: SiteCandidate?
+
     let store: Store
     let reader: ReaderStore
+    let subs: SubscriptionStore
+    let browse: BrowseStore
     let listWidth: CGFloat = 380
     /// The reader's width in the menu bar panel; drag the divider to change it.
     @Published private(set) var detailWidth: CGFloat = {
@@ -133,7 +179,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .later: return nil // Later opens items in their own section
         }
     }
-    private var hasSelection: Bool { selectedID != nil || selectedPostID != nil }
+    private var hasSelection: Bool { selectedID != nil || selectedPostID != nil || sitePage != nil }
 
     private var panelHeight: CGFloat {
         get { let h = UserDefaults.standard.double(forKey: "panelHeight"); return h > 0 ? h : 620 }
@@ -147,11 +193,16 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     init(store: Store) {
         self.store = store
         reader = ReaderStore(store: store)
+        subs = SubscriptionStore(store: store)
+        browse = BrowseStore(store: store)
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 620),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
 
-        hosting = NSHostingView(rootView: AnyView(RootView().environmentObject(store).environmentObject(reader).environmentObject(self)))
+        hosting = NSHostingView(rootView: AnyView(RootView().environmentObject(store).environmentObject(reader)
+            .environmentObject(subs).environmentObject(browse).environmentObject(self)))
+        subs.onChange = { [weak reader] in reader?.followsChanged() }
+        reader.onSitesRefresh = { [weak subs] in Task { await subs?.load() } }
         hosting.sizingOptions = []
 
         panel.isOpaque = false
@@ -178,7 +229,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // Connecting swaps the setup form for the list; resize to fit. Sign-in finishes in the
         // browser (which hides the panel), so bring the panel back once it lands.
         store.$token.dropFirst().receive(on: RunLoop.main).sink { [weak self] token in
-            guard let self, self.mode == .attached else { return }
+            guard let self else { return }
+            if token == nil { self.forgetSubscriptions() }
+            guard self.mode == .attached else { return }
             if self.panel.isVisible {
                 self.animate(self.panel, to: self.attachedFrame(), duration: 0.3)
             } else if token != nil {
@@ -401,6 +454,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         commentsExpanded = false
         showingKeys = false
         laterHighlight = nil
+        followingOpen = false
+        browseOpen = false
+        paletteOpen = false
         unreadOnly = false
         section = .notifications
         reader.show(.blogs)
@@ -416,7 +472,52 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         openDetail()
     }
 
+    /// Signed out: nothing typed, open or found for the last account stays on screen.
+    private func forgetSubscriptions() {
+        subs.reset()
+        browse.reset()
+        for q in [listQuery, sitesQuery, paletteQuery] { q.reset() }
+        followingOpen = false
+        browseOpen = false
+        paletteOpen = false
+        sitePage = nil
+    }
+
+    /// B's list as it shows: filtered by a name typed in its field.
+    var visibleSites: [SiteCandidate] {
+        let q = sitesQuery.isAddress ? "" : sitesQuery.trimmed
+        return subs.byNewest
+            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) || $0.host.localizedCaseInsensitiveContains(q) }
+            .map(\.candidate)
+    }
+
+    /// B: a site's page in the reader pane.
+    func showSitePage(_ site: SiteCandidate) {
+        selectedID = nil
+        selectedPostID = nil
+        currentPost = nil
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { sitePage = site }
+        openDetail()
+    }
+
+    /// A site from Browse: its page in the reader pane, from any tab (C's palette closes first).
+    func previewSite(_ site: SiteCandidate) {
+        paletteOpen = false
+        if section != .reader { switchSection(.reader) }
+        showSitePage(site)
+    }
+
+    /// One followed site's posts in the Reader list ("Show Only"), from any of the three.
+    func showOnly(_ feed: ReaderStore.Feed, name: String, icon: String?) {
+        guard case .site(let id, let isFeed) = feed else { return }
+        followingOpen = false
+        reader.remember(ReaderSite(id: id, name: name, icon: icon, isFeed: isFeed))
+        if section != .reader { switchSection(.reader) }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { reader.show(feed) }
+    }
+
     func select(_ post: ReaderPost) {
+        sitePage = nil
         currentPost = post
         reader.setSeen(post, true)
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { selectedPostID = post.id }
@@ -436,6 +537,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         selectedID = nil
         selectedPostID = nil
         currentPost = nil
+        sitePage = nil
     }
 
     func closeDetail() {
@@ -475,6 +577,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .notifications:
             let list = visibleNotes
             if let note = step(list, list.firstIndex { $0.id == selectedID }) { select(note) }
+        case .reader where followingOpen || browsing:
+            return
+        case .reader where reader.feed == .sites:
+            let list = visibleSites
+            if let site = step(list, list.firstIndex { $0.id == sitePage?.id }) { showSitePage(site) }
         case .reader:
             let list = reader.posts
             if let post = step(list, list.firstIndex { $0.id == selectedPostID }) { select(post) }
@@ -505,7 +612,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// the end of a section's filters moves into the next section. A single site's feed counts as the
     /// tab it was opened from.
     private enum Stop: Equatable { case notes(unread: Bool), feed(ReaderStore.Feed), later }
-    private static let stops: [Stop] = [.notes(unread: false), .notes(unread: true), .feed(.blogs), .feed(.p2s), .feed(.saved), .later]
+    private var stops: [Stop] {
+        [.notes(unread: false), .notes(unread: true), .feed(.blogs), .feed(.p2s), .feed(.saved)]
+            + (subsStyle == .sites ? [.feed(.sites)] : []) + [.later]
+    }
 
     private func step(_ delta: Int) {
         let here: Stop = switch section {
@@ -513,9 +623,12 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case .reader: .feed(reader.isSiteFeed ? reader.previousFeed : reader.feed)
         case .later: .later
         }
-        guard let i = Self.stops.firstIndex(of: here) else { return }
-        let next = Self.stops[min(max(i + delta, 0), Self.stops.count - 1)]
-        guard next != here || (section == .reader && reader.isSiteFeed) else { return }
+        let stops = self.stops
+        guard let i = stops.firstIndex(of: here) else { return }
+        let next = stops[min(max(i + delta, 0), stops.count - 1)]
+        guard next != here || (section == .reader && (reader.isSiteFeed || followingOpen || browsing)) else { return }
+        followingOpen = false
+        browseOpen = false
         switch next {
         case .notes(let unread):
             switchSection(.notifications)
@@ -529,7 +642,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func openSelectedInBrowser() {
-        let link = section == .notifications ? selectedNote?.url : (selectedPost?.originalURL ?? selectedPost?.URL)
+        let link = section == .notifications ? selectedNote?.url
+            : sitePage.map { $0.siteURL.isEmpty ? $0.followURL : $0.siteURL } ?? (selectedPost?.originalURL ?? selectedPost?.URL)
         guard let link, let url = URL(string: link) else { return }
         openLink(url)
         if mode == .attached { hidePanel() }
@@ -538,6 +652,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     func refreshCurrent() async {
         switch section {
         case .notifications: await store.refresh()
+        case .reader where browsing: await browse.load(subs, force: true)
         case .reader: await reader.refresh()
         case .later: break // reminders are local
         }
@@ -677,6 +792,14 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     private func handleKey(_ e: NSEvent) -> NSEvent? {
         guard store.isConnected, e.window === panel || e.window === window else { return e }
         Hovercard.shared.hide()
+        // ⌘N: the quick-follow palette (C), from any tab, even while a field has focus.
+        if subsStyle == .palette, e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           e.charactersIgnoringModifiers == "n" {
+            showingKeys = false
+            paletteOpen = true
+            return nil
+        }
+        if paletteOpen { return e } // the palette's field handles its own keys
         if e.window?.firstResponder is NSTextView { return e } // typing a comment
         let inArticle = Self.isInWebView(e.window?.firstResponder)
         if showingKeys, e.keyCode == 53 || e.charactersIgnoringModifiers == "?" { showingKeys = false; return nil }
@@ -701,7 +824,11 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
         switch e.keyCode {
         case 53: // esc: keys sheet, then a single site's feed, then the reader, then the panel
-            if section == .reader, reader.isSiteFeed, !showDetail { reader.show(reader.previousFeed); return nil }
+            // A window always shows its reader pane, so there it's whether something is open in it.
+            let reading = mode == .attached ? showDetail : hasSelection
+            if browsing, !reading { browseOpen = false; return nil }
+            if section == .reader, followingOpen, !reading { followingOpen = false; return nil }
+            if section == .reader, reader.isSiteFeed, !reading { reader.show(reader.previousFeed); return nil }
             if mode == .attached { showDetail ? closeDetail() : hidePanel() } else { closeDetail() }
             return nil
         case 48: // ⇥ / ⇧⇥: the next section
@@ -809,6 +936,40 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     // MARK: Helpers
+
+    /// Draws the panel (or window) as it is now into a PNG, without needing the screen.
+    /// A second copy of the views, as the website's demo renders: text drawn over the panel's blur
+    /// (vibrancy) doesn't come out offscreen, so this one sits on the window colour instead.
+    /// `height` draws it taller than it is, to see what's below the fold.
+    func snapshot(to url: URL, height: CGFloat? = nil) async {
+        guard let live = hosting else { return }
+        // The panel's own frame lags its animation (and doesn't animate at all while the screen is locked).
+        var size = mode == .detached ? live.bounds.size
+            : NSSize(width: listWidth + (showDetail ? detailWidth + 1 : 0), height: live.bounds.height)
+        if let height { size.height = height }
+        let host = NSHostingView(rootView: AnyView(RootView()
+            .background(Color(nsColor: .windowBackgroundColor))
+            .environmentObject(store).environmentObject(reader).environmentObject(subs).environmentObject(browse)
+            .environmentObject(self)))
+        host.sizingOptions = []
+        host.appearance = live.effectiveAppearance
+        host.frame = NSRect(origin: .zero, size: size)
+        let w = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: size.width, height: size.height),
+                         styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.alphaValue = 0
+        w.contentView = host
+        w.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(1500)) // its own copies of pictures load
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            rep.size = size
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        w.orderOut(nil)
+        w.close()
+    }
 
     private static func isInWebView(_ responder: NSResponder?) -> Bool {
         var view = responder as? NSView
