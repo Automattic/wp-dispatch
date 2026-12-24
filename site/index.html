@@ -7,7 +7,7 @@
 <meta name="description" content="A menu bar app for skimming your WordPress.com notifications and the blogs you follow.">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="sim.css?v=e9ba2d8541">
+<link rel="stylesheet" href="sim.css?v=d42fc657b3">
 <style>
   /* Borrowed from wordpress.studio's look (style only): warm neutrals and faint lines, quiet tight headings,
      each demo on a rounded surface, wide pages with space between sections instead of rules, plain pill buttons. */
@@ -66,15 +66,12 @@
   /* No word left alone on a line: balance the page's headings, and let its paragraphs avoid orphans.
      The demos (.sim-scale) are the app's own layout, so they keep the app's wrapping. */
   h1, .copy h2, .rest h2 { text-wrap: balance; }
-  .lede, .copy p, .rest p, .availability span, footer { text-wrap: pretty; }
+  .lede, .copy p, .rest p, footer { text-wrap: pretty; }
   h1 { font-size: clamp(36px, 1.6rem + 2.6vw, 60px); font-weight: 500; line-height: 1.1; letter-spacing: var(--tracking); margin: 0; }
   /* Two tones, as on Studio: the name, then "for WordPress.com" in grey. It wraps as one, so a phone shows name, then tagline. */
   h1 span { color: var(--muted); font-weight: 400; white-space: nowrap; }
   .lede { font-size: 19px; color: var(--muted); max-width: 32em; margin: 20px 0 32px; }
   .download { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .availability { display: inline-block; max-width: 34em; padding: 16px 20px; border-radius: 18px; background: var(--surface); }
-  .availability strong { display: block; font-weight: 500; }
-  .availability span { color: var(--muted); font-size: 16px; }
   .intro .meta { margin: 16px 0 0; }
   .intro .meta a { white-space: nowrap; } /* "What's new" stays together */
   .button {
@@ -122,23 +119,18 @@
 <body>
 <header class="nav"><div class="nav-in">
   <a class="brand" href="/"><img src="/icon.png" width="28" height="28" alt="">Dispatch</a>
-  <nav aria-label="Site"><a class="home" href="/" aria-current="page">Home</a><a href="/releases/">Releases</a></nav>
+  <nav aria-label="Site"><a class="home" href="/" aria-current="page">Home</a><a href="/releases/">Releases</a><a class="get" href="/download">Download</a></nav>
 </div></header>
 <main>
   <div class="intro">
     <img class="app-icon" src="icon.png" width="96" height="96" alt="">
     <h1>Dispatch <span>for WordPress.com</span></h1>
     <p class="lede">Your WordPress.com notifications<span data-public> and the blogs you follow</span><span data-a8c>, blogs and P2s</span>, one click away in the menu bar. Skim everything, read what matters, and never lose the afternoon to a browser tab.</p>
-    <!-- Dispatch is for Automatticians only for now, and there's no public download link on purpose.
-         The plan for a team-only download is in Bond's areas/felix/dispatch/docs/site-access.md.
-         When it's ready: put a Download button here and in the nav (and in tools/release/log.mjs),
-         restore the Installing section below, and point /download in site/_redirects at it
-         (release.sh rewrites /download to the public zip, so change that too). -->
-    <div class="availability" id="availability" role="status">
-      <strong>Coming soon for Automatticians.</strong>
-      <span>We're testing it inside Automattic first.</span>
+    <!-- /download goes to the latest zip: release.sh rewrites site/_redirects. -->
+    <div class="download">
+      <a class="button" href="/download">Download for Mac</a>
+      <span class="meta">macOS 14 or later · Apple silicon and Intel · <a href="releases/">What's new</a></span>
     </div>
-    <p class="meta">macOS 14 or later · Apple silicon and Intel · <a href="releases/">What's new</a></p>
   </div>
 
   <section class="row" data-sim-row>
@@ -248,8 +240,8 @@
     <div class="copy">
       <p class="kicker">Window</p>
       <h2>Rather have a window? Drag it off.</h2>
-      <p>Pull Dispatch away from the menu bar, or choose <strong>Open as a Window</strong> from the gear at the bottom of its sidebar, and it becomes a regular Mac window: in the Dock and ⌘-Tab, ready to resize or tile. As a window, the sidebar names each place. Close it and it tucks back into the menu bar.</p>
-      <p class="fine">In the same menu, <strong>Show in Dock</strong> keeps a Dock icon either way.</p>
+      <p>Pull Dispatch away from the menu bar, or choose <strong>Pop Out into a Window</strong> from the gear at the bottom of its sidebar, and it becomes a regular Mac window: in the Dock and ⌘-Tab, ready to resize or tile. Close it and it tucks back into the menu bar.</p>
+      <p class="fine">In Settings (<kbd>⌘,</kbd>), <strong>Show in Dock</strong> keeps a Dock icon either way, and <strong>Open as a window</strong> starts it that way.</p>
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="window"></div>
@@ -261,12 +253,16 @@
     <p class="demo-note">Every demo on this page is the real layout with made-up people and posts. Click around in any of them, or press play to watch again.</p>
 
     <section class="install">
-      <h2>Already have Dispatch?</h2>
-      <p>It checks for updates once a day, or choose Check for Updates… from the gear at the bottom of its sidebar.</p>
+      <h2>Installing</h2>
+      <ol>
+        <li>Unzip the download and drag <strong>Dispatch</strong> into Applications.</li>
+        <li>Open it, click the D in your menu bar and sign in with your WordPress.com account.</li>
+      </ol>
+      <p>Dispatch checks for updates once a day. You can also choose Check for Updates… in its Settings (<kbd>⌘,</kbd>). Something broken, or an idea? Choose Send Feedback… from the gear at the bottom of its sidebar.</p>
     </section>
   </div>
 </main>
 <footer><a href="releases/">Release notes</a> · Dispatch isn't an official WordPress.com app. It signs in with your WordPress.com account and keeps your sign-in only on your Mac. Everyone in the demos is made up.</footer>
-<script src="sim.js?v=1d56de4c04"></script>
+<script src="sim.js?v=4ae5b60e5f"></script>
 </body>
 </html>

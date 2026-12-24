@@ -7,6 +7,7 @@ These were generated with OpenAI's image model (gpt-image, through Codex) on Dec
 - `img/people/*.webp`: profile photos of the made-up people in the demos (Maya, Theo, Priya, Sam, Jules, Ana, Robin, Lena, Kofi, Noor, Eli, Dev). 160px.
 - `img/sites/*.webp`: site icons for the made-up blogs and P2s (Field Notes, The Slow Web, Kettle & Crumb, Orbit Weekly, Dotcom Design, Mobile Releases, Lisbon Meetup). 128px.
 - `img/wallpaper-light.webp`, `img/wallpaper-dark.webp`: the demo desktop's wallpaper. 2000px.
+- `img/stories/*.webp`: lead images for the made-up posts in the Browse demo (a telescope, sourdough, a closed laptop, focaccia). Generated Dec 24, 2026. 720px.
 
 ## Taken from a Mac
 

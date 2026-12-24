@@ -119,6 +119,7 @@
     },
     "orbit": {
       "id": 104,
+      "following": false,
       "name": "Orbit Weekly",
       "host": "orbitweekly.net",
       "color": "#7a5af8",

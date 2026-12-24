@@ -50,6 +50,8 @@ final class DemoAPI {
     private struct Site: Decodable {
         let id: Int; let name: String; let host: String; let color: String
         let about: String?; let subs: Int?; let posts: Int?; let p2: Bool?
+        /// False for a site you don't follow yet (Browse suggests it): its posts aren't in Blogs.
+        let following: Bool?
     }
     private struct Comment: Decodable { let id: Int; let who: String; let text: String; let ago: String; let likes: Int; let depth: Int }
     private struct XPost: Decodable { let from: String; let to: String }
@@ -84,12 +86,14 @@ final class DemoAPI {
         switch route {
         case "me": return json(["ID": 1, "username": d.me.handle, "display_name": d.me.name])
         case "notifications/": return json(["notes": d.notes.map(note)])
-        case "read/following": return json(["posts": d.feeds["blogs", default: []].compactMap(readerPost)])
+        case "read/following":
+            let followed = d.feeds["blogs", default: []].filter { d.posts[$0].flatMap { d.sites[$0.site]?.following } != false }
+            return json(["posts": followed.compactMap(readerPost)])
         case "read/a8c": return json(["posts": d.feeds["p2s", default: []].compactMap(readerPost)])
         case "read/saved": return json(["posts": [], "found": 0])
         case "read/saved/keys": return json(["keys": [], "total": 0])
         case "read/following/mine":
-            return json(["subscriptions": d.sites.map { key, s in
+            return json(["subscriptions": d.sites.filter { $0.value.following != false }.map { key, s in
                 ["blog_ID": "\(s.id)", "name": s.name, "site_icon": icon(site: key), "is_wpforteams_site": s.p2 ?? false] as [String: Any]
             }])
         default: break

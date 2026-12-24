@@ -105,19 +105,21 @@
 }
 .sim-panel.wide { width: 921px; }
 /* Popped out: a window in the middle of the desk, clear of the menu bar and the Dock.
-   Like the canvas's window: traffic lights over a Rail with words, the list, then the reader on the right. */
+   Like the app's window: a 28px title strip with the traffic lights, then rail | list | reader below it. */
 .sim-panel.window, .sim-panel.window.wide { top: 92px; right: 30px; width: 940px; height: 500px; border-radius: 12px; box-shadow: 0 0 0 0.5px rgba(0,0,0,.2), 0 24px 60px rgba(0,0,0,.3); }
 .sim-panel.window .sim-handle { display: none; }
 .sim-panel.hidden { opacity: 0; transform: translateY(-6px); pointer-events: none; }
-.sim-list { position: absolute; top: 0; right: 0; width: 380px; height: 100%; display: flex; }
+.sim-list { position: absolute; top: 0; left: 0; width: 380px; height: 100%; display: flex; }
 .sim-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sim-detail {
-  position: absolute; top: 0; right: 381px; width: 540px; height: 100%; display: flex; flex-direction: column;
-  background: var(--s-reader); box-shadow: 1px 0 0 var(--s-line); /* the divider, outside the pane like the app's */
+  position: absolute; top: 0; left: 381px; width: 540px; height: 100%; display: flex; flex-direction: column;
+  background: var(--s-reader); box-shadow: -1px 0 0 var(--s-line); /* the divider, outside the pane like the app's */
 }
-.sim-panel.window .sim-list { right: auto; left: 0; width: 448px; box-shadow: 1px 0 0 var(--s-line); }
-.sim-panel.window .sim-detail { right: 0; left: 449px; width: auto; box-shadow: none; }
-.sim-lights { display: none; position: absolute; z-index: 2; top: 18px; left: 20px; gap: 8px; }
+.sim-titlebar { display: none; position: absolute; top: 0; left: 0; right: 0; height: 28px; background: var(--s-fill); box-shadow: 0 1px 0 var(--s-line); }
+.sim-panel.window .sim-titlebar { display: block; }
+.sim-panel.window .sim-list { top: 29px; height: calc(100% - 29px); width: 428px; }
+.sim-panel.window .sim-detail { top: 29px; height: calc(100% - 29px); left: 429px; right: 0; width: auto; }
+.sim-lights { display: none; position: absolute; z-index: 2; top: 8px; left: 10px; gap: 8px; }
 .sim-panel.window .sim-lights { display: flex; }
 .sim-lights .l { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
 .sim-lights .close { background: #ff5f57; }
@@ -132,21 +134,17 @@
 .sim-rail .r.on { background: var(--s-accent-soft); color: var(--s-accent); }
 .sim-rail .ic { position: relative; display: flex; }
 .sim-rail svg { width: 18px; height: 18px; }
-.sim-rail .lbl { display: none; }
-.sim-rail .sim-badge { position: absolute; top: -7px; left: 9px; box-shadow: 0 0 0 2px var(--s-ring); }
-/* In a window: wider, a word under each icon, room at the top for the traffic lights. */
-.sim-panel.window .sim-rail { width: 88px; padding: 52px 0 12px; gap: 6px; }
-.sim-panel.window .sim-rail .r { width: 76px; height: 52px; gap: 4px; }
-.sim-panel.window .sim-rail svg { width: 20px; height: 20px; }
-.sim-panel.window .sim-rail .lbl { display: block; font-size: 11.5px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.sim-rail .sim-badge { position: absolute; top: -7px; left: 12px; box-shadow: 0 0 0 2px var(--s-ring); }
 
 /* List chrome */
 .sim-head { position: relative; height: 48px; display: flex; align-items: center; padding: 0 8px 0 14px; gap: 4px; flex: none; }
-.sim-head .t { flex: 1; min-width: 0; font-size: 15px; line-height: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-head .t { flex: 0 1 auto; margin-right: auto; min-width: 0; font-size: 15px; line-height: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sim-badge { font-size: 10px; line-height: 13px; font-weight: 700; color: #fff; background: var(--s-accent); border-radius: 99px; padding: 1px 5px; font-variant-numeric: tabular-nums; }
 .sim-filters[hidden] { display: none; }
 .sim-btn { height: 24px; padding: 0 9px; border-radius: 7px; background: var(--s-control); box-shadow: 0 0 0 .5px var(--s-line), 0 .5px 1.5px rgba(0,0,0,.1); font-size: 12px; font-weight: 500; }
 .sim-btn[disabled] { opacity: .45; }
+/* Mark All Read is a small macOS button (controlSize .small). */
+.sim-filters .sim-btn { height: 16px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 400; line-height: 16px; }
 /* Browse: sites to follow, then topics */
 .sim-group { padding: 10px 12px 4px; color: var(--s-muted); font-size: 12px; font-weight: 600; }
 .sim-browse { align-items: center; padding: 7px 12px; }
@@ -347,7 +345,7 @@
 
 /* Resize handle, key hints, toast, cursor */
 /* The grip stays centered under the list, even with the reader open. */
-.sim-handle { position: absolute; bottom: 5px; right: 148px; width: 36px; height: 4px; border-radius: 9px; background: var(--s-grip); }
+.sim-handle { position: absolute; bottom: 5px; right: 172px; width: 36px; height: 4px; border-radius: 9px; background: var(--s-grip); }
 
 /* ⋯ menu and hovercards */
 .sim-menu, .sim-card {
@@ -444,3 +442,62 @@
 @media (prefers-reduced-motion: reduce) {
   .sim *, .sim *:before, .sim *:after { animation: none !important; transition: none !important; }
 }
+
+/* Separate windows on the desk: Settings (⌘, or the gear's Settings…) and Send Feedback. */
+.sim-win { position: absolute; z-index: 8; top: 96px; left: 50%; width: 460px; margin-left: -230px; border-radius: 12px; overflow: hidden;
+  background: var(--s-popover); backdrop-filter: blur(30px) saturate(1.4); -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 24px 60px rgba(0,0,0,.3); font-size: 13px;
+  opacity: 0; transform: scale(.97); pointer-events: none; transition: opacity .15s, transform .15s; }
+.sim-win.show { opacity: 1; transform: none; pointer-events: auto; }
+.sim-win .bar { position: relative; text-align: center; padding: 7px 0 0; background: var(--s-fill); box-shadow: 0 1px 0 var(--s-line); }
+.sim-win .bar > b { display: block; font-size: 13px; font-weight: 600; line-height: 16px; padding-bottom: 7px; }
+.sim-win .lights { position: absolute; top: 9px; left: 10px; display: flex; gap: 8px; }
+.sim-win .lights .l { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+.sim-win .lights .close { background: #ff5f57; } .sim-win .lights .min { background: #febc2e; } .sim-win .lights .zoom { background: #28c840; }
+.sim-win .tabs { display: flex; justify-content: center; gap: 4px; padding: 0 0 6px; }
+.sim-win .tabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 76px; padding: 5px 8px 4px; border-radius: 7px; color: var(--s-muted); font-size: 11px; }
+.sim-win .tabs button:hover { background: var(--s-fill); }
+.sim-win .tabs button.on { background: var(--s-fill-2); color: var(--s-accent); }
+.sim-win .tabs svg { width: 20px; height: 20px; }
+.sim-win .body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
+.sim-win .row { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: start; }
+.sim-win .row .k { text-align: right; padding-top: 1px; }
+.sim-win .row > div { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.sim-win small, .sim-win .dim { font-size: 11px; color: var(--s-muted); margin: 0; }
+.sim-win .cb { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.sim-win input { accent-color: var(--s-accent); margin: 0; }
+.sim-win hr { border: 0; border-top: 1px solid var(--s-line); margin: 2px 0; width: 100%; }
+.sim-win select { font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 6px; border: 0; background: var(--s-control); color: var(--s-text); box-shadow: 0 0 0 .5px var(--s-line), 0 .5px 1.5px rgba(0,0,0,.1); }
+.sim-win .btn { height: 22px; padding: 0 10px; border-radius: 6px; background: var(--s-control); color: var(--s-text); box-shadow: 0 0 0 .5px var(--s-line), 0 .5px 1.5px rgba(0,0,0,.1); font-size: 12px; }
+.sim-win .btn.primary { background: var(--s-accent); color: #fff; }
+.sim-win .btn[disabled] { opacity: .45; }
+.sim-win .btns { display: flex; justify-content: flex-end; gap: 8px; }
+.sim-win .kinds { display: flex; gap: 16px; }
+.sim-win textarea { height: 120px; resize: none; padding: 8px; border-radius: 6px; border: 0; font: inherit; color: var(--s-text); background: var(--s-control); box-shadow: inset 0 0 0 1px var(--s-line); }
+.sim-win .shot { display: flex; justify-content: space-between; align-items: flex-start; }
+.sim-win .shot .thumb { width: 84px; height: 54px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--s-line); background: linear-gradient(90deg, var(--s-fill-2) 0 13%, var(--s-panel) 13% 55%, var(--s-reader) 55%); transition: opacity .15s; }
+.sim-win .shot .thumb.off { opacity: .35; }
+.sim-win .big { margin: 0; font-size: 15px; font-weight: 600; }
+
+/* Browse as a magazine: per section, a lead story with a big image, then rows with a thumbnail. Follow on hover. */
+.sim-mag { padding-bottom: 10px; border-bottom: 1px solid var(--s-line); margin: 0 0 4px; }
+.sim-mag:last-child { border-bottom: 0; }
+.sim-mag .sim-group { padding: 12px 12px 6px; color: var(--s-text); font-size: 13px; }
+.sim-mag .sim-topics { padding: 0 12px 8px; }
+.sim-topics button.on { background: var(--s-control); color: var(--s-text); box-shadow: 0 0 0 .5px var(--s-line), 0 .5px 1.5px rgba(0,0,0,.1); }
+.sim-story { position: relative; display: flex; gap: 10px; align-items: flex-start; margin: 0 6px; padding: 7px 6px; border-radius: 8px; cursor: pointer; }
+.sim-story:hover { background: var(--s-fill); }
+.sim-story.lead { display: block; padding-top: 4px; }
+.sim-story .img { aspect-ratio: 3 / 2; border-radius: 6px; overflow: hidden; background: var(--s-fill-2); margin-bottom: 7px; }
+.sim-story .img img, .sim-story .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sim-story .main { flex: 1; min-width: 0; }
+.sim-story .t { font-size: 13px; font-weight: 600; line-height: 17px; }
+.sim-story.lead .t { font-size: 15px; line-height: 19px; }
+.sim-story .by { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11.5px; color: var(--s-muted); white-space: nowrap; overflow: hidden; }
+.sim-story .by b { font-weight: 500; color: var(--s-muted); }
+.sim-story .by .sim-site.tiny { width: 14px; height: 14px; border-radius: 3px; font-size: 8px; }
+.sim-story .thumb, .sim-story .sim-site.thumb { flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; }
+.sim-story .sim-follow { position: absolute; right: 10px; bottom: 8px; opacity: 0; transition: opacity .12s; height: 22px; font-size: 11.5px; }
+.sim-story.lead .sim-follow { top: 12px; right: 12px; bottom: auto; }
+.sim-story:not(.lead) .sim-follow { top: 50%; bottom: auto; margin-top: -11px; right: 60px; }
+.sim-story:hover .sim-follow { opacity: 1; }
