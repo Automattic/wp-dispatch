@@ -354,4 +354,87 @@ final class BrowseTests: XCTestCase {
         await browse.load(subs)
         XCTAssertEqual(browse.picks?.count, 2)
     }
+
+    // MARK: Magazine: each site shown by a post
+
+    func testAPickIsShownByThePostTheEditorsPicked() {
+        let json = """
+        {"posts":[{"ID":901,"site_ID":97502480,"site_name":"Ivor.Plumber/Poet","site_URL":"https://ivors20.wordpress.com",
+          "title":"Infatigable (a Haiku)","date":"2026-12-16T16:13:43+11:00","URL":"https://ivors20.wordpress.com/2026/12/16/x/",
+          "featured_image":"https://ivors20.wordpress.com/wp-content/uploads/2026/12/butterfly-2.png","post_thumbnail":null},
+         {"ID":"77","site_ID":19988130,"site_name":"bluejayblog","site_URL":"https://bluejayblog.wordpress.com","title":"Self-Assessment",
+          "featured_image":"","post_thumbnail":false,
+          "content":"<p><img src=\\"https://s0.wp.com/wp-content/mu-plugins/wpcom-smileys/twemoji/2/svg/1f642.svg\\"><img class=\\"x\\" src=\\"https://bluejayblog.files.wordpress.com/2026/12/jay.jpg?w=1024\\"></p>"}]}
+        """
+        let picks = BrowseStore.picks(from: Data(json.utf8))!
+        XCTAssertEqual(picks[0].story?.title, "Infatigable (a Haiku)")
+        XCTAssertEqual(picks[0].story?.postID, 901)
+        XCTAssertEqual(picks[0].story?.image, "https://ivors20.wordpress.com/wp-content/uploads/2026/12/butterfly-2.png")
+        // No featured image: the first real picture in the post, not an emoji.
+        XCTAssertEqual(picks[1].story?.image, "https://bluejayblog.files.wordpress.com/2026/12/jay.jpg?w=1024")
+        XCTAssertEqual(picks[1].story?.postID, 77)
+    }
+
+    func testOtherSitesAreShownByTheirNewestPostOnceItsIn() async {
+        let api = fullAPI()
+        api.answers["read/sites/15107025/posts"] = """
+        {"found":1,"posts":[{"ID":5,"title":"♫ Christmas 1914 ♫ (Annual Redux)","date":"2026-12-23T08:00:00+00:00",
+          "featured_image":"https://jilldennison.com/wp-content/uploads/2026/12/1914.jpg"}]}
+        """
+        api.answers["read/sites/50614718/posts"] = #"{"found":0,"posts":[]}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        let filosofa = browse.recommended!.first { $0.name == "Filosofa's Word" }!
+        XCTAssertEqual(browse.story(for: filosofa)?.title, "♫ Christmas 1914 ♫ (Annual Redux)")
+        XCTAssertEqual(browse.story(for: filosofa)?.dateValue, Date(timeIntervalSince1970: 1_798_012_800))
+        let conrad = browse.recommended!.first { $0.name == "conradbrunstrom" }!
+        XCTAssertNil(browse.story(for: conrad), "no posts: the row keeps showing the site")
+        XCTAssertTrue(api.calls.filter { $0.path.contains("/posts") }.allSatisfy { $0.path.hasSuffix("?number=1") },
+                      "only the newest post of each")
+    }
+
+    func testStoriesComeBackFromDiskWithTheLists() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("browse-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let api = fullAPI()
+        api.answers["read/sites/15107025/posts"] = #"{"posts":[{"ID":5,"title":"Christmas 1914"}]}"#
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: url, owner: { 7 })
+        await browse.load(api.store())
+
+        let offline = FakeAPI()
+        offline.offline = true
+        let again = BrowseStore(send: { try await offline.send($0, $1, $2, $3) }, cacheURL: url, owner: { 7 })
+        await again.load(offline.store())
+        let filosofa = try XCTUnwrap(again.recommended?.first { $0.name == "Filosofa's Word" })
+        XCTAssertEqual(again.story(for: filosofa)?.title, "Christmas 1914")
+    }
+
+    func testTheLeadIsTheFirstStoryWithAPicture() {
+        let sites = (1...7).map { SiteCandidate(blogID: $0, name: "S\($0)", siteURL: "https://s\($0).blog", followURL: "https://s\($0).blog") }
+        XCTAssertEqual(BrowseList.leadFirst(sites) { $0.blogID == 3 }.map(\.blogID), [3, 1, 2, 4, 5, 6, 7])
+        XCTAssertEqual(BrowseList.leadFirst(sites) { $0.blogID == 7 }.map(\.blogID), [1, 2, 3, 4, 5, 6, 7], "only from the first five")
+        XCTAssertEqual(BrowseList.leadFirst(sites) { _ in false }.map(\.blogID), [1, 2, 3, 4, 5, 6, 7])
+    }
+
+    func testAStoryIsReplacedByTheSitesNewerPostOnTheNextLoad() async throws {
+        let url = tempCache()
+        let api = fullAPI()
+        api.answers["read/sites/15107025/posts"] = #"{"posts":[{"ID":5,"title":"Christmas 1914"}]}"#
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: url, owner: { 7 })
+        await browse.load(api.store())
+
+        api.answers["read/sites/15107025/posts"] = #"{"posts":[{"ID":6,"title":"Boxing Day"}]}"#
+        let again = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: url, owner: { 7 })
+        await again.load(api.store())
+        let filosofa = try XCTUnwrap(again.recommended?.first { $0.name == "Filosofa's Word" })
+        XCTAssertEqual(again.story(for: filosofa)?.title, "Boxing Day")
+    }
+
+    func testWordPressComImagesAreAskedForAtTheSizeShown() {
+        let wp = BrowseStory(title: "x", image: "https://a.files.wordpress.com/2026/12/p.jpg?w=1024&h=768&ssl=1")
+        XCTAssertEqual(wp.image(width: 52)?.absoluteString, "https://a.files.wordpress.com/2026/12/p.jpg?ssl=1&w=104")
+        let other = BrowseStory(title: "x", image: "https://example.com/p.jpg?w=1024")
+        XCTAssertEqual(other.image(width: 52)?.absoluteString, "https://example.com/p.jpg?w=1024", "another host's own sizes stay")
+    }
 }
