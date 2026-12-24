@@ -571,6 +571,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Signed out: nothing typed, open or found for the last account stays on screen.
     private func forgetSubscriptions() {
+        // An open post or notification belonged to the last account (maybe a private P2): it goes too.
+        clearSelection()
+        if mode == .attached { showDetail = false }
         reader.signedOut()
         subs.reset()
         browse.reset()

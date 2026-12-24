@@ -15,7 +15,10 @@ final class P2Access {
     /// Where the last answer is kept. Nil for demo renders, which mustn't touch the real one.
     private let defaults: UserDefaults?
     /// Bumped at sign-out: an answer that started for the last account is dropped when it returns.
-    private var account = 0
+    /// Callers read it before their own requests (the list of followed sites) and pass it to `check`.
+    private(set) var account = 0
+    /// The last check got no answer: the next refresh asks again.
+    private(set) var unresolved = true
     static let key = "readerHasP2s"
 
     /// `assumed`: the answer before any is known, when nothing is kept (demo data follows P2s).
@@ -27,9 +30,11 @@ final class P2Access {
 
     /// `followsP2`: the list of sites you follow came back with a P2 in it.
     /// Returns the answer, or nil when there wasn't one (no answer, or it was for a signed-out account).
+    /// `since`: the `account` read before the caller's own request; an answer for an account since signed out is dropped.
     @discardableResult
-    func check(followsP2: Bool) async -> Bool? {
-        let account = self.account
+    func check(followsP2: Bool, since: Int? = nil) async -> Bool? {
+        let account = since ?? self.account
+        guard account == self.account else { return nil }
         let answer: Bool?
         if followsP2 {
             answer = true
@@ -37,7 +42,9 @@ final class P2Access {
             let data = try? await send("read/a8c?number=1", "v1.2", "GET", nil)
             answer = data.flatMap(Self.decide(a8c:))
         }
-        guard account == self.account, let answer else { return nil }
+        guard account == self.account else { return nil }
+        guard let answer else { unresolved = true; return nil }
+        unresolved = false
         available = answer
         defaults?.set(answer, forKey: Self.key)
         return answer
@@ -47,6 +54,7 @@ final class P2Access {
     func reset() {
         account += 1
         available = false
+        unresolved = true
         defaults?.removeObject(forKey: Self.key)
     }
 

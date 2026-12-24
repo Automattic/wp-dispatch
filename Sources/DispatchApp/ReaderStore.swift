@@ -229,6 +229,7 @@ final class ReaderStore: ObservableObject {
 
     func refresh() async {
         if sites.isEmpty { await loadSubscriptions() }
+        else if p2Access.unresolved { await checkP2s() }
         if feed == .sites { onSitesRefresh(); return }
         await syncSaves()
         let feed = self.feed
@@ -337,15 +338,24 @@ final class ReaderStore: ObservableObject {
             let blog_ID: String; let name: String?; let site_icon: String?; let is_wpforteams_site: Bool?
         }
         struct Response: Decodable { let subscriptions: [Sub] }
+        let account = p2Access.account
         guard let data = try? await store.request("read/following/mine?number=200", version: "v1.2"),
-              let res = try? JSONDecoder().decode(Response.self, from: data) else { return }
+              let res = try? JSONDecoder().decode(Response.self, from: data),
+              account == p2Access.account else { return } // signed out meanwhile: not this account's sites
         var map: [Int: ReaderSite] = [:]
         for s in res.subscriptions {
             guard let id = Int(s.blog_ID) else { continue }
             map[id] = ReaderSite(id: id, name: s.name ?? "", icon: s.site_icon, isP2: s.is_wpforteams_site ?? false)
         }
         sites = map
-        if let answer = await p2Access.check(followsP2: map.values.contains(where: \.isP2)) { p2sChanged(answer) }
+        await checkP2s(since: account)
+    }
+
+    /// Whether there's an Automattic tab: from the followed sites, or WordPress.com's Automattic feed.
+    private func checkP2s(since account: Int? = nil) async {
+        if let answer = await p2Access.check(followsP2: sites.values.contains(where: \.isP2), since: account) {
+            p2sChanged(answer)
+        }
     }
 
     private func p2sChanged(_ answer: Bool) {

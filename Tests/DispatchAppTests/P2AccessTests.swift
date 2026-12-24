@@ -89,6 +89,31 @@ final class P2AccessTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: P2Access.key))
     }
 
+    func testAnAnswerStartedBeforeSignOutIsDropped() async {
+        // The Reader reads `account` before loading the followed sites; a sign-out during that load
+        // means the sites (and their P2s) were the last account's.
+        let p2 = access(FakeAPI())
+        let before = p2.account
+        p2.reset()
+        let answer = await p2.check(followsP2: true, since: before)
+        XCTAssertNil(answer)
+        XCTAssertFalse(p2.available)
+        XCTAssertNil(defaults.object(forKey: P2Access.key))
+    }
+
+    func testNoAnswerLeavesItToAskAgain() async {
+        let api = FakeAPI()
+        let p2 = access(api)
+        api.offline = true
+        await p2.check(followsP2: false)
+        XCTAssertTrue(p2.unresolved)
+        api.offline = false
+        api.answers["read/a8c"] = #"{"posts":[{"ID":7}]}"#
+        let answer = await p2.check(followsP2: false)
+        XCTAssertEqual(answer, true)
+        XCTAssertFalse(p2.unresolved)
+    }
+
     func testDemoRendersAssumeP2sAndKeepNothing() async {
         let api = FakeAPI()
         api.answers["read/a8c"] = #"{"posts":[]}"#
