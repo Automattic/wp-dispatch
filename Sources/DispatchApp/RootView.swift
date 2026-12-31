@@ -29,7 +29,13 @@ struct RootView: View {
                             }
                         DetailPane()
                             .driftTag("detail")
-                            .frame(width: c.detailWidth)
+                            .frame(width: c.shownDetailWidth)
+                        if c.commentsColumnShown, let t = c.commentTarget {
+                            Divider()
+                            CommentsDrawer(site: t.site, post: t.post, role: .column)
+                                .driftTag("comments.column")
+                                .frame(width: c.commentsWidth)
+                        }
                     }
                 } else {
                     // A window: a title bar strip across the top holds the traffic lights, so they
@@ -49,6 +55,12 @@ struct RootView: View {
                             DetailPane()
                                 .driftTag("detail")
                                 .frame(maxWidth: .infinity)
+                            if c.commentsColumnShown, let t = c.commentTarget {
+                                Divider()
+                                CommentsDrawer(site: t.site, post: t.post, role: .column)
+                                    .driftTag("comments.column")
+                                    .frame(width: c.commentsWidth)
+                            }
                         }
                     }
                 }

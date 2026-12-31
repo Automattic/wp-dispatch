@@ -339,8 +339,33 @@ enum DemoRender {
         await c.store.refresh()
 
         for scene in Demo.renderScenes {
+            // settings-general, settings-notifications, settings-reader: one tab of the Settings window, by itself.
+            if scene.hasPrefix("settings-"), let tab = SettingsWindow.Tab(rawValue: String(scene.dropFirst(9))) {
+                c.resetForDemo()
+                let host = NSHostingView(rootView: AnyView(SettingsPane(tab: tab)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .environmentObject(c).environmentObject(c.store)))
+                host.appearance = NSAppearance(named: Demo.renderAppearance)
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let window = NSWindow(contentRect: NSRect(x: -30_000, y: -30_000, width: host.frame.width, height: host.frame.height),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.alphaValue = 0
+                window.contentView = host
+                window.orderFrontRegardless()
+                try? await Task.sleep(for: .milliseconds(400))
+                host.layoutSubtreeIfNeeded()
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    rep.size = host.bounds.size
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent("\(scene).png"))
+                }
+                window.orderOut(nil)
+                window.close()
+                continue
+            }
             await stage(scene, c)
-            let width = c.listWidth + (c.showDetail ? c.detailWidth + 1 : 0)
+            let width = c.listWidth + (c.showDetail ? c.shownDetailWidth + 1 + (c.commentsColumnShown ? c.commentsWidth + 1 : 0) : 0)
             let height = c.store.isConnected ? height : c.setupHeight // the signed-out panel fits its content
             let host = NSHostingView(rootView: AnyView(
                 RootView()
@@ -409,7 +434,9 @@ enum DemoRender {
                 Reminders.shared.remind(p, at: when[1].due)
             }
             c.switchSection(.later)
-        case "comments-open", "comments-full":
+        case "comments-open", "comments-full", "comments-right":
+            // comments-right isn't on the website: Settings → Reader → Comments open → In a panel on the right.
+            c.commentsPlace = scene == "comments-right" ? .right : .below
             if let n = notes.first(where: { $0.id == 1 }) { c.select(n) }
             c.commentsOpen = true
             c.commentsExpanded = scene == "comments-full"

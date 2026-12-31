@@ -84,11 +84,12 @@ struct DetailPane: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Folded away rather than removed, so the article doesn't reload when it comes back.
-            .frame(maxHeight: c.commentsOpen && c.commentsExpanded && c.commentTarget != nil ? 0 : .infinity)
+            .frame(maxHeight: c.commentsPlace == .below && c.commentsOpen && c.commentsExpanded && c.commentTarget != nil ? 0 : .infinity)
             .clipped()
 
-            if let t = c.commentTarget {
-                // Not re-identified per post: the drawer stays put and swaps its thread.
+            // Not re-identified per post: the drawer stays put and swaps its thread. With comments on the
+            // right, the closed strip stays here and the open list moves to its own column.
+            if let t = c.commentTarget, !c.commentsColumnShown {
                 CommentsDrawer(site: t.site, post: t.post)
             }
         }

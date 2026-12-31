@@ -30,9 +30,48 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Notes read during this session stay in the Unread list until the panel closes.
     @Published private(set) var keptVisible: Set<Int> = []
     /// Comments drawer under the reader; starts closed each launch, then sticks while you move between posts.
-    @Published var commentsOpen = false
+    /// Below the post, opening it fills the reader's height; on the right it's a column of its own.
+    @Published var commentsOpen = false {
+        didSet { if commentsOpen && !oldValue && commentsPlace == .below { commentsExpanded = true } }
+    }
     /// The open drawer takes the reader's whole height, over the article. Sticks between posts too.
     @Published var commentsExpanded = false
+
+    /// Settings → Reader → Comments open: under the post in the reader, or a column right of it.
+    enum CommentsPlace: String, CaseIterable {
+        case below, right
+        var title: String {
+            switch self {
+            case .below: "Below the post"
+            case .right: "In a panel on the right"
+            }
+        }
+        /// The saved choice; nothing saved (or something unknown) keeps comments under the post.
+        static func saved(_ raw: String?) -> CommentsPlace { raw.flatMap(CommentsPlace.init(rawValue:)) ?? .below }
+        var hint: String {
+            switch self {
+            case .below: "Slides up over the post, full width and full height."
+            case .right: "Beside the post, which stays in view. Dispatch widens to fit."
+            }
+        }
+    }
+
+    @Published var commentsPlace = CommentsPlace.saved(Demo.isOn ? nil : UserDefaults.standard.string(forKey: "commentsPlace")) {
+        didSet { if !Demo.isOn { UserDefaults.standard.set(commentsPlace.rawValue, forKey: "commentsPlace") } }
+    }
+    /// The comments column's width, on the right.
+    let commentsWidth: CGFloat = 340
+    /// The comments column is on screen: comments on the right, open, for something that has them.
+    var commentsColumnShown: Bool {
+        commentsPlace == .right && commentsOpen && commentTarget != nil && showDetail && store.isConnected
+    }
+    /// Asked for before the column was there (`r`, or a bubble clicked in the strip): the column does it once it opens.
+    enum QueuedReply { case post, keyboard }
+    var queuedReply: QueuedReply?
+    var queuedFocus: Int?
+    private var columnWas: (mode: Mode, shown: Bool)?
+    /// How much the window actually grew for the column (less near the screen's edge), so closing it gives back only that.
+    private var columnGrowth: CGFloat = 0
     /// Bumped by `r`: the comments drawer opens its composer, replying to the notification's comment if it has one.
     @Published private(set) var replyRequest = 0
     /// The keyboard shortcuts sheet (`?`).
@@ -252,6 +291,16 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // browser (which hides the panel), so bring the panel back once it lands.
         // Signed out before this was listening (a session that expired at launch): the last lists go too.
         if store.token == nil { browse.reset() }
+        // The comments column comes and goes: the panel or window grows or shrinks by its width, as for the reader.
+        Publishers.MergeMany(
+            $commentsOpen.map { _ in () }.eraseToAnyPublisher(), $commentsPlace.map { _ in () }.eraseToAnyPublisher(),
+            $selectedID.map { _ in () }.eraseToAnyPublisher(), $selectedPostID.map { _ in () }.eraseToAnyPublisher(),
+            $section.map { _ in () }.eraseToAnyPublisher(), $showDetail.map { _ in () }.eraseToAnyPublisher(),
+            $mode.map { _ in () }.eraseToAnyPublisher())
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.fitCommentsColumn() }
+            .store(in: &bag)
+
         store.$token.dropFirst().receive(on: RunLoop.main).sink { [weak self] token in
             guard let self else { return }
             if token == nil { self.forgetSubscriptions() }
@@ -398,7 +447,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         let icon = bw.convertToScreen(button.convert(button.bounds, to: nil))
         let vis = screen.visibleFrame
         let connected = store.isConnected
-        let w = width ?? (listWidth + (showDetail && connected ? detailWidth + 1 : 0))
+        let w = width ?? (listWidth + (showDetail && connected ? shownDetailWidth + 1 + columnExtra : 0))
         let h = connected ? min(max(panelHeight, 320), vis.height - 16) : setupHeight
 
         let listX = min(icon.midX - listWidth / 2, vis.maxX - 8 - listWidth)
@@ -462,7 +511,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func switchSection(_ new: Section) {
         guard new != section else { return }
-        UserDefaults.standard.set(new.rawValue, forKey: "section")
+        if !Demo.isOn { UserDefaults.standard.set(new.rawValue, forKey: "section") }
         if mode == .attached && showDetail { closeDetail() } else { clearSelection() }
         paletteOpen = false
         // Saved and the Reader share the Reader's list: Saved shows `.saved`, and the Reader comes back
@@ -499,6 +548,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         keptVisible = []
         commentsOpen = false
         commentsExpanded = false
+        commentsPlace = .below
         showingKeys = false
         laterHighlight = nil
         browseTab = .suggested
@@ -716,6 +766,60 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    // MARK: Settings and the comments column
+
+    /// The gear's Settings… and ⌘,. From the menu bar the panel steps aside, so it doesn't sit over the window.
+    func openSettings() {
+        if mode == .attached { hidePanel() }
+        SettingsWindow.shared.show(self)
+    }
+
+    /// Settings → Show Again: the introduction comes back, in the panel or the window.
+    func showIntroduction() {
+        UserDefaults.standard.set(false, forKey: "introSeen")
+        if mode == .detached { reopen() } else if !panel.isVisible || panel.alphaValue == 0 { showPanel() }
+    }
+
+    /// The comments column's width and its divider, while it shows.
+    private var columnExtra: CGFloat { commentsColumnShown ? commentsWidth + 1 : 0 }
+
+    /// The reader's width in the menu bar: what it was dragged to, narrower only when the screen can't
+    /// fit the list, the reader and the comments column side by side.
+    var shownDetailWidth: CGFloat {
+        guard columnExtra > 0, let vis = (panel.screen ?? NSScreen.main)?.visibleFrame else { return detailWidth }
+        return max(min(detailWidth, vis.width - 16 - listWidth - 1 - columnExtra), minDetailWidth)
+    }
+
+    /// The column just came or went: the panel, or the window, grows or shrinks by its width.
+    private func fitCommentsColumn() {
+        let now = (mode: mode, shown: commentsColumnShown)
+        defer { columnWas = now }
+        if mode == .detached, let window {
+            window.minSize.width = windowUnitWidth + 1 + minDetailWidth + (now.shown ? commentsWidth + 1 : 0)
+        }
+        guard let was = columnWas, was.mode == now.mode, was.shown != now.shown else { return }
+        switch mode {
+        case .attached:
+            guard panel.isVisible, panel.alphaValue > 0, showDetail else { return }
+            animate(panel, to: attachedFrame(), duration: 0.3)
+        case .detached:
+            guard let window, window.isVisible else { return }
+            var f = window.frame
+            if now.shown {
+                f.size.width += commentsWidth + 1
+                if let vis = window.screen?.visibleFrame {
+                    f.size.width = min(f.width, vis.width)
+                    if f.maxX > vis.maxX { f.origin.x = max(vis.maxX - f.width, vis.minX) }
+                }
+                columnGrowth = f.width - window.frame.width
+            } else {
+                f.size.width = max(f.width - columnGrowth, window.minSize.width)
+                columnGrowth = 0
+            }
+            animate(window, to: f, duration: 0.3)
+        }
+    }
+
     // MARK: Height handle
 
     func beginResize() { resizeStart = (panel.frame.height, NSEvent.mouseLocation.y) }
@@ -737,7 +841,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// The reader sits right of the list, so dragging right makes it wider.
     func updateWidthResize() {
         guard let start = widthStart, let vis = panel.screen?.visibleFrame else { return }
-        detailWidth = min(max(start.width + (NSEvent.mouseLocation.x - start.mouseX), minDetailWidth), vis.width - listWidth - 24)
+        detailWidth = min(max(start.width + (NSEvent.mouseLocation.x - start.mouseX), minDetailWidth), vis.width - listWidth - 24 - columnExtra)
         panel.setFrame(attachedFrame(), display: true)
     }
 
@@ -774,7 +878,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         // From the panel when it's open; otherwise (at launch) straight to the window's spot.
         var target = dropped ?? savedWindowFrame ?? centeredWindowFrame()
         let start = dropped ?? (panel.isVisible ? panel.frame : target)
-        let wanted = windowUnitWidth + 1 + detailWidth
+        let wanted = windowUnitWidth + 1 + detailWidth + (commentsPlace == .right && commentsOpen && commentTarget != nil ? commentsWidth + 1 : 0)
         if target.width < wanted {
             target.origin.x -= wanted - target.width
             target.size.width = wanted
@@ -877,6 +981,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             case "=", "+": zoom(1); return nil
             case "-": zoom(-1); return nil
             case "0": zoom(0); return nil
+            case ",": openSettings(); return nil
             default: return e
             }
         }
@@ -951,7 +1056,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         case "f":
             guard showDetail, commentTarget != nil else { return e }
             withAnimation(.spring(response: 0.48, dampingFraction: 0.8)) {
-                if !commentsOpen { commentsOpen = true; commentsExpanded = true } else { commentsExpanded.toggle() }
+                // On the right there's no full height: f just opens the column.
+                if commentsPlace == .right { commentsOpen = true }
+                else if !commentsOpen { commentsOpen = true; commentsExpanded = true } else { commentsExpanded.toggle() }
             }
             return nil
         case "r":

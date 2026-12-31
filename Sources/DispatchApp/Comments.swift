@@ -4,11 +4,15 @@ import SwiftUI
 
 /// Closed: a row of avatars with chat-bubble snippets. Open: the same avatars and
 /// bubbles spring into a threaded list that scrolls separately from the post.
+/// With comments on the right (Settings → Reader), the closed strip stays under the post and the
+/// open list is a column of its own beside the reader (`role: .column`).
 struct CommentsDrawer: View {
+    enum Role { case drawer, column }
     @EnvironmentObject var reader: ReaderStore
     @EnvironmentObject var c: PanelController
     let site: Int
     let post: Int
+    var role: Role = .drawer
     @State private var comments: [PostComment]?
     @State private var appeared = false
     @State private var focus: Int?
@@ -30,11 +34,13 @@ struct CommentsDrawer: View {
         // A real (zero-height) view so `.task` runs before there's anything to show.
         VStack(spacing: 0) {
             Color.clear.frame(height: 0)
-            if let comments {
+            if role == .column {
+                column
+            } else if let comments {
                 VStack(spacing: 0) {
                     Divider().opacity(0.6)
                     header(comments.count)
-                    if c.commentsOpen {
+                    if c.commentsOpen && c.commentsPlace == .below {
                         if !comments.isEmpty { list(comments) }
                         composer
                     } else if !comments.isEmpty {
@@ -60,6 +66,7 @@ struct CommentsDrawer: View {
                 replyTo = draft.isEmpty ? nil : reader.replyTargets[key]
                 let loaded = await reader.comments(site: site, post: post)
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { comments = loaded }
+                if role == .column { takeQueued() }
                 try? await Task.sleep(for: .milliseconds(60))
                 appeared = true
                 await refresh()
@@ -87,6 +94,11 @@ struct CommentsDrawer: View {
 
     /// `r`: the composer, replying to the notification's comment when it's a comment notification.
     private func replyFromKeyboard() {
+        if role == .drawer && c.commentsPlace == .right {
+            c.queuedReply = .keyboard
+            withAnimation(spring) { c.commentsOpen = true }
+            return
+        }
         let commentID = c.section == .notifications ? c.selectedNote?.meta?.ids?.comment : nil
         startReply(to: commentID.flatMap { id in comments?.first { $0.id == id } })
     }
@@ -101,11 +113,30 @@ struct CommentsDrawer: View {
 
     private func toggle(focusing id: Int? = nil) {
         focus = id
+        if role == .drawer && c.commentsPlace == .right && !c.commentsOpen { c.queuedFocus = id }
         withAnimation(spring) { c.commentsOpen.toggle() }
+    }
+
+    /// The column just opened: scroll to the bubble that was clicked, or start the reply that was asked for.
+    private func takeQueued() {
+        focus = c.queuedFocus ?? focus
+        c.queuedFocus = nil
+        guard let queued = c.queuedReply else { return }
+        c.queuedReply = nil
+        switch queued {
+        case .post: startReply(to: nil)
+        case .keyboard: replyFromKeyboard()
+        }
     }
 
     /// Opens the list with the comment box focused, replying to `comment` (or the post).
     private func startReply(to comment: PostComment?) {
+        // The strip under the post, with comments on the right: the column opens and starts the reply.
+        if role == .drawer && c.commentsPlace == .right {
+            c.queuedReply = .post
+            withAnimation(spring) { c.commentsOpen = true }
+            return
+        }
         replyTo = comment
         sendError = nil
         if !c.commentsOpen { focus = comment?.id; withAnimation(spring) { c.commentsOpen = true } }
@@ -240,7 +271,7 @@ struct CommentsDrawer: View {
         .buttonStyle(.plain)
         .help(c.commentsOpen ? "Hide comments" : "Show comments")
         .overlay(alignment: .trailing) {
-            if c.commentsOpen {
+            if c.commentsOpen && c.commentsPlace == .below {
                 // Left of the chevron: comments over the whole reader, or back to sharing it with the post.
                 IconButton(c.commentsExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            help: c.commentsExpanded ? "Show the post too" : "Comments full height") {
@@ -251,6 +282,48 @@ struct CommentsDrawer: View {
                 .transition(.opacity)
             }
         }
+    }
+
+    /// On the right: the thread top to bottom beside the post, its header level with the reader's toolbar,
+    /// the comment box at its foot.
+    @ViewBuilder private var column: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.system(size: ts(11)))
+                    .foregroundStyle(Color.accentColor)
+                Text(columnTitle).font(.system(size: ts(12), weight: .semibold))
+                Spacer()
+                IconButton("sidebar.right", help: "Hide comments (c)") { withAnimation(spring) { c.commentsOpen = false } }
+                    .driftTag("comments.hide")
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 48)
+            .background(WindowDragArea { c.dragWindow(with: $0) })
+            Divider().opacity(0.6)
+            if let comments {
+                if comments.isEmpty {
+                    Text("No comments yet")
+                        .font(.system(size: ts(12)))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    list(comments)
+                }
+                composer
+            } else {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .background(Color.primary.opacity(0.025))
+        .opacity(switching ? 0.45 : 1)
+    }
+
+    private var columnTitle: String {
+        guard let n = comments?.count else { return "Comments" }
+        return n == 0 ? "Add a comment" : n == 1 ? "1 comment" : "\(n) comments"
     }
 
     private func strip(_ comments: [PostComment]) -> some View {
