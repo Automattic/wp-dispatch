@@ -17,6 +17,8 @@ export function settings(env = {}) {
     dialect: env.DB_DIALECT === "sqlite" ? "sqlite" : "mysql",
     off: env.COUNTS_OFF === "1" || env.COUNTS_OFF === "true",
     salt: env.INSTALL_SALT || "",
+    // How long a download waits on counting before it redirects anyway (shorter in the tests).
+    deadline: Number(env.COUNT_DEADLINE_MS) > 0 ? Number(env.COUNT_DEADLINE_MS) : COUNT_DEADLINE,
   };
 }
 
@@ -77,6 +79,17 @@ export function sparkleFrom(userAgent) {
   return { from: m ? m[1] : "" };
 }
 
+/// `promise`'s answer, or `fallback` once `ms` have passed, whichever is first. Never throws: a
+/// rejection also gives `fallback`.
+export function withDeadline(promise, ms, fallback) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([Promise.resolve(promise).catch(() => fallback), late]).finally(() => clearTimeout(timer));
+}
+
+// The longest a download waits on counting (the feed and the database together) before it redirects anyway.
+export const COUNT_DEADLINE = 4000;
+
 export async function sha256(text) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -88,6 +101,7 @@ export async function sha256(text) {
 
 let feedCache = { version: null, at: 0 };
 const FEED_TTL = 5 * 60_000;
+export const FEED_TIMEOUT = 3000;
 
 export function resetFeedCache() {
   feedCache = { version: null, at: 0 };
@@ -96,19 +110,25 @@ export function resetFeedCache() {
 export async function latestVersion(env) {
   const now = Date.now();
   if (feedCache.version && now - feedCache.at < FEED_TTL) return feedCache.version;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), FEED_TIMEOUT);
   try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 3000);
-    const res = await (env.fetch || fetch)(settings(env).feed, { signal: ctl.signal });
-    clearTimeout(t);
-    if (res.ok) {
-      const m = /<sparkle:shortVersionString>\s*([^<\s]+)\s*</.exec(await res.text());
-      if (m && VERSION.test(m[1])) {
-        feedCache = { version: m[1], at: now };
-        return m[1];
-      }
+    // The timeout covers the body too: a feed that answers and then stalls can't hold anyone up.
+    const read = (async () => {
+      const res = await (env.fetch || fetch)(settings(env).feed, { signal: ctl.signal });
+      return res.ok ? await res.text() : "";
+    })();
+    const text = await withDeadline(read, FEED_TIMEOUT, "");
+    const m = /<sparkle:shortVersionString>\s*([^<\s]+)\s*</.exec(text || "");
+    if (m && VERSION.test(m[1])) {
+      feedCache = { version: m[1], at: now };
+      return m[1];
     }
-  } catch {}
+  } catch {
+  } finally {
+    clearTimeout(t);
+    ctl.abort();
+  }
   // Keep the last answer for another try later; "unknown" when there never was one.
   return feedCache.version || "unknown";
 }

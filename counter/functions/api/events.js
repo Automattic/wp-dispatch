@@ -66,8 +66,10 @@ export async function POST(request, { env = {} } = {}) {
     const id = await sha256(`${cfg.salt}:${install}`);
 
     // The caps are checked before the writes, not inside them (the live database has no conditional
-    // upsert across tables). Two batches racing can each pass, so an install can go over its cap by at
-    // most one batch (2,000), and the new-install budget by the number of batches in flight at once.
+    // upsert across tables). Batches racing each other can each pass: an install can go over its cap by
+    // one batch (2,000) for each batch in flight at once, and the first batches of one install racing
+    // each other can each add one to the new-install budget. Both are guards against abuse, not counts
+    // anyone reads, so going over by what's in flight is fine; the counts themselves stay exact.
     const seen = await DB.prepare(`SELECT n FROM ${t.installs} WHERE day = ? AND install = ?`).bind(today, id).first();
     if (Number(seen?.n || 0) + total > PER_INSTALL_PER_DAY) return empty(204);
     if (!seen) {

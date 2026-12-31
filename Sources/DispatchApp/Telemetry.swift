@@ -12,13 +12,23 @@ import Foundation
 /// - Settings → General → Share anonymous usage counts turns it off: the queue empties and nothing more goes.
 /// - Never in demo mode, staged runs (`DISPATCH_*`) or tests. `DISPATCH_USAGE_DEBUG=1` prints each
 ///   batch instead of sending it.
+/// - Sent only when Info.plist names the counter (`DispatchUsageCountsURL`); until then batches are dropped.
 ///
 /// What's sent and why: docs/usage-counts.md.
 @MainActor
 final class Telemetry {
     static let shared = Telemetry(environment: ProcessInfo.processInfo.environment)
 
-    nonisolated static let endpoint = URL(string: "https://dispatch-counts.space.fast/api/events")!
+    /// Where batches go: `DispatchUsageCountsURL` in Info.plist. Not set until the counter is deployed and
+    /// its Space is ours (docs/usage-counts.md, "Turning it on"): until then nothing is sent, nothing is
+    /// shown, and `DISPATCH_USAGE_DEBUG=1` still prints each batch.
+    nonisolated static let endpoint: URL? = endpoint(from: Bundle.main.infoDictionary)
+
+    nonisolated static func endpoint(from info: [String: Any]?) -> URL? {
+        guard let s = info?["DispatchUsageCountsURL"] as? String, let url = URL(string: s),
+              url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
     /// What's sent and how to turn it off, on the website. Settings links here.
     static let privacyPage = URL(string: "https://dispatchapp.space.fast/#privacy")!
 
@@ -118,7 +128,7 @@ final class Telemetry {
     /// `allowed` overrides the environment check, only so tests can exercise the counting itself.
     init(environment: [String: String], defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          send: (@Sendable (Batch) async -> Void)? = nil, allowed: Bool? = nil) {
-        isAllowed = allowed ?? Self.allowed(environment)
+        isAllowed = allowed ?? (Self.allowed(environment) && !Self.isTesting(environment))
         debug = environment["DISPATCH_USAGE_DEBUG"] == "1"
         self.defaults = defaults
         self.now = now
@@ -126,13 +136,18 @@ final class Telemetry {
         defaults.register(defaults: [Self.enabledKey: true])
     }
 
-    /// False in demo mode, in any staged run (a `DISPATCH_*` variable other than the debug one: the drift
-    /// check, screenshots, feedback tests) and under XCTest.
-    nonisolated static func allowed(_ environment: [String: String]) -> Bool {
+    /// False in demo mode and in any staged run (a `DISPATCH_*` variable other than the debug one: the
+    /// drift check, screenshots, feedback tests). XCTest is checked apart, in `isTesting`, so tests can
+    /// check this on its own.
+    nonisolated static func allowed(_ environment: [String: String], demo: Bool = Demo.isOn) -> Bool {
         let staged = environment.keys.contains { $0.hasPrefix("DISPATCH_") && $0 != "DISPATCH_USAGE_DEBUG" }
-        let testing = environment["XCTestConfigurationFilePath"] != nil || environment["XCTestSessionIdentifier"] != nil
-            || environment["XCTestBundlePath"] != nil || NSClassFromString("XCTestCase") != nil
-        return !staged && !testing && !Demo.isOn
+        return !staged && !demo
+    }
+
+    /// True under XCTest.
+    nonisolated static func isTesting(_ environment: [String: String], xctestLoaded: Bool = NSClassFromString("XCTestCase") != nil) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil || environment["XCTestSessionIdentifier"] != nil
+            || environment["XCTestBundlePath"] != nil || xctestLoaded
     }
 
     /// Settings → General → Share anonymous usage counts. Turning it off drops what's waiting,
@@ -297,6 +312,7 @@ final class Telemetry {
     }
 
     nonisolated static func post(_ batch: Batch) async {
+        guard let endpoint else { return }
         var request = URLRequest(url: endpoint, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

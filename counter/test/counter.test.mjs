@@ -8,7 +8,7 @@ import { POST as events } from "../functions/api/events.js";
 import { GET as prune } from "../functions/api/prune.js";
 import { GET as countsRoute, counts } from "../functions/api/counts.js";
 import { EVENTS } from "../functions/_events.js";
-import { NEW_INSTALLS_PER_DAY, PER_INSTALL_PER_DAY, daysAgo, ensureSchema, resetFeedCache, sha256, tables } from "../functions/_lib.js";
+import { FEED_TIMEOUT, NEW_INSTALLS_PER_DAY, PER_INSTALL_PER_DAY, daysAgo, ensureSchema, latestVersion, resetFeedCache, sha256, tables } from "../functions/_lib.js";
 import { get, post, testDB, testEnv } from "./db.mjs";
 
 const SPARKLE = "Dispatch/0.7.0 Sparkle/2.10.0";
@@ -135,6 +135,49 @@ test("/update still redirects when the database write fails", async () => {
   const res = await update(get("/update/0.8.0.zip", SPARKLE), { env, params: { file: "0.8.0.zip" } });
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "https://dispatchapp.space.fast/releases/Dispatch-0.8.0.zip");
+});
+
+// A database whose every call never finishes.
+function stalledDB() {
+  const never = () => new Promise(() => {});
+  const stmt = { bind: () => stmt, run: never, first: never, all: never };
+  return { prepare: () => stmt, batch: never };
+}
+
+// A feed that answers, then never finishes its body.
+const stalledFeed = async (url, { signal } = {}) => new Response(new ReadableStream({
+  start(c) {
+    c.enqueue(new TextEncoder().encode("<rss>"));
+    signal?.addEventListener("abort", () => c.error(new Error("aborted")));
+  },
+}));
+
+test("/download and /update still redirect when the database never answers", async () => {
+  const env = testEnv({ DB: stalledDB(), COUNT_DEADLINE_MS: "100" });
+  const t0 = Date.now();
+  const res = await download(get("/download"), { env });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "https://dispatchapp.space.fast/get/latest.zip");
+  const up = await update(get("/update/0.8.0.zip", SPARKLE), { env, params: { file: "0.8.0.zip" } });
+  assert.equal(up.status, 302);
+  assert.equal(up.headers.get("location"), "https://dispatchapp.space.fast/releases/Dispatch-0.8.0.zip");
+  assert.ok(Date.now() - t0 < 1000, "both redirected within their deadlines");
+});
+
+test("/download still redirects when the feed's body never finishes", async () => {
+  const env = testEnv({ fetch: stalledFeed, COUNT_DEADLINE_MS: "100" });
+  const t0 = Date.now();
+  const res = await download(get("/download"), { env });
+  assert.equal(res.status, 302);
+  assert.ok(Date.now() - t0 < 1000);
+});
+
+test("reading the feed gives up on a stalled body after its own timeout", async () => {
+  const env = testEnv({ fetch: stalledFeed });
+  const t0 = Date.now();
+  assert.equal(await latestVersion(env), "unknown");
+  const took = Date.now() - t0;
+  assert.ok(took >= FEED_TIMEOUT - 50 && took < FEED_TIMEOUT + 1000, `took ${took} ms`);
 });
 
 test("COUNTS_OFF stops counting downloads but they still redirect", async () => {
@@ -304,6 +347,20 @@ test("/api/prune deletes install and budget rows older than 90 days, and keeps t
   assert.equal(all(env, `SELECT COUNT(*) AS c FROM ${t.installs}`)[0].c, 1);
   assert.equal(all(env, `SELECT COUNT(*) AS c FROM ${t.events} WHERE day = ?`, old)[0].c, 1);
   assert.equal(all(env, `SELECT COUNT(*) AS c FROM ${t.downloads} WHERE day = ?`, old)[0].c, 1);
+});
+
+test("/api/prune keeps an install row for 90 full days after its day, and deletes it on the 91st", async () => {
+  const env = testEnv();
+  await ensureSchema(env);
+  const t = tables(env);
+  for (const n of [0, 89, 90, 91, 92]) {
+    env.DB.sqlite.prepare(`INSERT INTO ${t.installs} (day, install, app_version, os_major, n) VALUES (?, ?, '0.7.0', 14, 1)`).run(daysAgo(n), String(n).padStart(64, "0"));
+    env.DB.sqlite.prepare(`INSERT INTO ${t.budget} (day, n) VALUES (?, 1)`).run(daysAgo(n));
+  }
+  assert.equal((await prune(get("/api/prune"), { env })).status, 204);
+  const kept = all(env, `SELECT day FROM ${t.installs} ORDER BY day DESC`).map((r) => r.day);
+  assert.deepEqual(kept, [daysAgo(0), daysAgo(89), daysAgo(90)]);
+  assert.deepEqual(all(env, `SELECT day FROM ${t.budget} ORDER BY day DESC`).map((r) => r.day), kept);
 });
 
 test("/api/counts gives active installs, versions and event totals", async () => {

@@ -1,4 +1,4 @@
-import { countDownload, empty, isBot, redirect, settings, sparkleFrom } from "../_lib.js";
+import { countDownload, empty, isBot, redirect, settings, sparkleFrom, withDeadline } from "../_lib.js";
 
 // GET /update/<version>.zip — the enclosure URL in the website's appcast (release.sh writes it), so
 // every copy of Dispatch that updates through Sparkle comes through here, 0.7.0 included: its feed URL
@@ -20,8 +20,11 @@ export async function GET(request, { env = {}, params = {} } = {}) {
   if (!t) return empty(404);
   const ua = request.headers.get("user-agent") || "";
   const sparkle = sparkleFrom(ua);
-  if (sparkle) await countDownload(env, "update", t.version, sparkle.from);
-  else await countDownload(env, isBot(ua) ? "bot" : "update-other", t.version);
+  const counting = sparkle
+    ? countDownload(env, "update", t.version, sparkle.from)
+    : countDownload(env, isBot(ua) ? "bot" : "update-other", t.version);
+  // A stalled database never holds up the update.
+  await withDeadline(counting, settings(env).deadline, false);
   return redirect(t.url);
 }
 

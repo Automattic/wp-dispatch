@@ -2,7 +2,10 @@
 # Checks a deployed counter end to end, against its real database (MySQL on Spacefast), before any
 # traffic goes to it. Run it against a throwaway test Space first, then the real one.
 #
-#   counter/tools/smoke.sh https://<space>.space.fast [--writes]
+#   counter/tools/smoke.sh https://<space>.space.fast [--writes] [--off]
+#
+# --off: the Space has COUNTS_OFF set. Batches are taken without a word (204, even a bad one) and, with
+# --writes, nothing may move.
 #
 # Without --writes it counts nothing: redirects are checked with HEAD, which the counter never counts,
 # so it's safe on the real Space. With --writes it also downloads as Sparkle and posts test batches
@@ -10,7 +13,14 @@
 # Space. Both need the read-only token in ~/.config/dispatch-counts/token.
 set -e
 URL=${1:?usage: smoke.sh <url> [--writes]}
-WRITES=false; [[ "$2" == "--writes" ]] && WRITES=true
+WRITES=false; OFF=false
+for a in "${@:2}"; do
+  case $a in
+    --writes) WRITES=true ;;
+    --off) OFF=true ;;
+    *) print "Unknown option $a" >&2; exit 2 ;;
+  esac
+done
 TOKEN_FILE=~/.config/dispatch-counts/token
 [[ -r $TOKEN_FILE ]] || { print "No token in $TOKEN_FILE: make the read-only token first." >&2; exit 1 }
 FAILED=0
@@ -38,7 +48,11 @@ code=$(authed -o /dev/null -w '%{http_code}' "$URL/")
 [[ $code != 200 ]] && ok "the token doesn't open the counts page ($code)" || bad "the token opens the counts page too"
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"install":"x"}' "$URL/api/events")
-[[ $code == 422 ]] && ok "/api/events refuses a bad batch" || bad "/api/events bad batch: $code"
+if $OFF; then
+  [[ $code == 204 ]] && ok "/api/events takes a batch without a word while it's off" || bad "/api/events while off: $code"
+else
+  [[ $code == 422 ]] && ok "/api/events refuses a bad batch" || bad "/api/events bad batch: $code"
+fi
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$URL/api/prune")
 [[ $code == 204 ]] && ok "/api/prune runs" || bad "/api/prune: $code"
 
@@ -60,9 +74,13 @@ if $WRITES; then
   after=$(counts)
   liked1=$(print -r -- $after | num 'c.events.filter(e=>e.event==="post_liked").reduce((a,e)=>a+e.today,0)')
   upd1=$(print -r -- $after | num 'c.downloads.update.today')
-  (( liked1 - liked0 == 5 )) && ok "two batches at once added exactly 5" || bad "post_liked moved by $(( liked1 - liked0 )), expected 5"
-  (( upd1 - upd0 == 1 )) && ok "the Sparkle download counted as one update" || bad "updates moved by $(( upd1 - upd0 )), expected 1"
-  print "  To check COUNTS_OFF: set it on the Space (sf env set COUNTS_OFF 1 --no-secret), run this again with --writes and expect both counts to stay put, then remove it."
+  if $OFF; then
+    (( liked1 == liked0 && upd1 == upd0 )) && ok "nothing was counted while it's off" || bad "counts moved while off: post_liked $(( liked1 - liked0 )), updates $(( upd1 - upd0 ))"
+  else
+    (( liked1 - liked0 == 5 )) && ok "two batches at once added exactly 5" || bad "post_liked moved by $(( liked1 - liked0 )), expected 5"
+    (( upd1 - upd0 == 1 )) && ok "the Sparkle download counted as one update" || bad "updates moved by $(( upd1 - upd0 )), expected 1"
+    print "  To check COUNTS_OFF: set it on the Space (sf env set COUNTS_OFF 1 --no-secret), run this again with --writes --off, then remove it."
+  fi
 fi
 
 (( FAILED )) && { print "Something failed." >&2; exit 1 }

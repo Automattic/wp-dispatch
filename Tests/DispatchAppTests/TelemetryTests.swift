@@ -34,9 +34,45 @@ final class TelemetryTests: XCTestCase {
 
     func testTestsAreNeverAllowed() {
         // Under XCTest, whatever the environment says.
-        XCTAssertFalse(Telemetry.allowed([:]))
-        XCTAssertFalse(Telemetry.allowed(ProcessInfo.processInfo.environment))
+        XCTAssertTrue(Telemetry.isTesting([:]))
         XCTAssertFalse(Telemetry.shared.isAllowed)
+        XCTAssertFalse(Telemetry(environment: [:], defaults: defaults).isAllowed)
+    }
+
+    /// The environment checks on their own, without XCTest's own check standing in for them.
+    func testEnvironmentChecksApartFromXCTest() {
+        // A normal run: allowed, and not a test.
+        XCTAssertTrue(Telemetry.allowed([:], demo: false))
+        XCTAssertTrue(Telemetry.allowed(["HOME": "/Users/x", "DISPATCH_USAGE_DEBUG": "1"], demo: false))
+        XCTAssertFalse(Telemetry.isTesting([:], xctestLoaded: false))
+        // Staged runs, demo mode, and each of them with debug on.
+        for key in ["DISPATCH_DEMO", "DISPATCH_RENDER", "DISPATCH_SCENE", "DISPATCH_SCREENSHOTS", "DISPATCH_FEEDBACK_TEST"] {
+            XCTAssertFalse(Telemetry.allowed([key: "1"], demo: false), key)
+            XCTAssertFalse(Telemetry.allowed([key: "1", "DISPATCH_USAGE_DEBUG": "1"], demo: false), key)
+        }
+        XCTAssertFalse(Telemetry.allowed([:], demo: true))
+        XCTAssertFalse(Telemetry.allowed(["DISPATCH_USAGE_DEBUG": "1"], demo: true))
+        // XCTest, by any of its signs.
+        for key in ["XCTestConfigurationFilePath", "XCTestSessionIdentifier", "XCTestBundlePath"] {
+            XCTAssertTrue(Telemetry.isTesting([key: "x"], xctestLoaded: false), key)
+        }
+        XCTAssertTrue(Telemetry.isTesting([:], xctestLoaded: true))
+    }
+
+    /// Nothing goes on the network until Info.plist names the counter.
+    func testNoEndpointUntilInfoPlistNamesIt() {
+        XCTAssertNil(Telemetry.endpoint(from: nil))
+        XCTAssertNil(Telemetry.endpoint(from: [:]))
+        XCTAssertNil(Telemetry.endpoint(from: ["DispatchUsageCountsURL": ""]))
+        XCTAssertNil(Telemetry.endpoint(from: ["DispatchUsageCountsURL": "http://dispatch-counts.space.fast/api/events"]))
+        XCTAssertEqual(Telemetry.endpoint(from: ["DispatchUsageCountsURL": "https://dispatch-counts.space.fast/api/events"]),
+                       URL(string: "https://dispatch-counts.space.fast/api/events"))
+        // The app's own Info.plist doesn't name it yet.
+        let plist = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Info.plist")
+        let info = NSDictionary(contentsOf: plist) as? [String: Any]
+        XCTAssertNotNil(info)
+        XCTAssertNil(Telemetry.endpoint(from: info), "Info.plist names the counter: remove this check only at step 4 of Turning it on (docs/usage-counts.md)")
     }
 
     func testStagedRunsAreNeverAllowed() {
