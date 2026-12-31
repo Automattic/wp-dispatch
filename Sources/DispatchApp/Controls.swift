@@ -359,7 +359,8 @@ struct WindowDragArea: NSViewRepresentable {
     }
 }
 
-/// One size and weight for every icon in the reader's toolbar (like, save, remind, open, close, back),
+/// One size and weight for every icon button: the reader's toolbar (like, save, remind, open, close,
+/// back) and the IconButtons elsewhere (refresh, back to top, Browse, Following, Later, comments),
 /// so no symbol looks bigger or bolder than its neighbours.
 enum ToolbarIcon {
     static let size: CGFloat = 13
