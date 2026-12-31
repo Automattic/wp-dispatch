@@ -9,7 +9,7 @@ Dispatch ships as a zip on its website and updates itself with [Sparkle](https:/
 | Website, downloads, update feed | Spacefast Space `dispatchapp`, id `spc_6f81e0c2ca994ef597cc94eb55f421d5`, in team **Shaun's Team** (`shaun-team`). It's public at https://dispatchapp.space.fast. |
 | Site source | `site/`: `index.html`, the interactive demo (`sim.js` and `sim.css`), `appcast.xml`, `_redirects` and `releases/`. |
 | Update feed | `https://dispatchapp.space.fast/appcast.xml`, set as `SUFeedURL` in `Info.plist`. It's generated, so don't edit it by hand. |
-| Download button | `/download`, a 302 redirect in `site/_redirects` that `release.sh` rewrites for each release. |
+| Download button | `/download`, a 302 redirect in `site/_redirects` that `release.sh` rewrites for each release. With the download counter on (`COUNTER` in `release.sh`), it goes through the counter, which sends people on to `/get/latest.zip`. See [usage-counts.md](usage-counts.md). |
 | Release zip | `site/releases/Dispatch-<version>.zip`, the notarized zip from Buildkite. Gitignored and published with the site. The appcast lists only this one release, with no delta updates. |
 | Update signing key | EdDSA private key in the login Keychain, under the account `dispatch`. The public key is `SUPublicEDKey` in `Info.plist`. |
 | Sparkle tools | `.build/artifacts/sparkle/Sparkle/bin/` (`generate_keys`, `generate_appcast`, `sign_update`), available after the first build. |
@@ -27,6 +27,16 @@ Every Buildkite build of `Automattic/wp-dispatch` stops at an input step, "Build
 That's all it does: no version bump, no Sparkle signature, no appcast, no publish. The certificate and the App Store Connect key are CI secrets that Apps Infra (Gio Lodi) looks after; they aren't on anyone's Mac, so a signed build only comes from Buildkite. `release.sh` takes that zip and does the rest.
 
 Buildkite builds the app from the repo, `Info.plist` included, so the version has to be bumped and pushed before the Buildkite run.
+
+## Download counts
+
+`release.sh` has a `COUNTER` setting, empty until Dispatch's own counter (`counter/`) is deployed. Empty, releases work exactly as before. Set to `https://dispatch-counts.space.fast`, each release writes:
+
+- `/download` → the counter's `/download` (a first-time download), which redirects to `/get/latest.zip`,
+- `/get/latest.zip` → `releases/Dispatch-<version>.zip`,
+- the appcast's enclosure → the counter's `/update/<version>.zip` (an update download), which redirects to the zip.
+
+The zip's EdDSA signature is of its contents, so it still checks after the redirect. Try it with `RELEASE_COUNTER=https://dispatch-counts.space.fast ./release.sh <version> <zip> --dry-run`. How the counter works: [usage-counts.md](usage-counts.md).
 
 ## Who can download
 

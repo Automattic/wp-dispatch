@@ -155,7 +155,7 @@ final class SubscriptionTests: XCTestCase {
         api.answers["read/following/mine?"] = """
         {"subscriptions":[{"ID":"9","blog_ID":"0","feed_ID":"77","URL":"https://thedeaddrop.blog/feed/","name":"The Dead Drop","is_rss":true}],"total_subscriptions":1}
         """
-        let sub = try await subs.follow(found)
+        let sub = try await subs.follow(found, from: "following_list")
         let post = try XCTUnwrap(api.calls.first { $0.path == "read/following/mine/new" })
         XCTAssertEqual(post.body["url"] as? String, "https://thedeaddrop.blog/feed/")
         XCTAssertEqual(sub.url, "https://thedeaddrop.blog/feed/")
@@ -367,7 +367,7 @@ final class SubscriptionTests: XCTestCase {
         let cand = SiteCandidate(feedID: 20787116, name: "Daring Fireball", siteURL: "https://daringfireball.net/",
                                  followURL: "https://daringfireball.net/feeds/main")
 
-        let sub = try await subs.follow(cand)
+        let sub = try await subs.follow(cand, from: "browse")
         let call = api.calls.first { $0.path == "read/following/mine/new" }
         XCTAssertEqual(call?.method, "POST")
         XCTAssertEqual(call?.version, "v1.1")
@@ -382,7 +382,7 @@ final class SubscriptionTests: XCTestCase {
         let api = FakeAPI()
         api.answers["read/following/mine/new"] = #"{"subscribed":false}"#
         let cand = SiteCandidate(feedID: 1, name: "X", siteURL: "https://x.test", followURL: "https://x.test")
-        do { _ = try await api.store().follow(cand); XCTFail("should throw") } catch {}
+        do { _ = try await api.store().follow(cand, from: "browse"); XCTFail("should throw") } catch {}
     }
 
     func testUnfollowBySubscriptionIDAndUndo() async {
@@ -393,7 +393,7 @@ final class SubscriptionTests: XCTestCase {
         await subs.load()
         let df = subs.subs.first { $0.name == "Daring Fireball" }!
 
-        await subs.unfollow(df)
+        await subs.unfollow(df, from: "browse")
         let call = api.calls.first { $0.path == "read/following/mine/delete" }
         XCTAssertEqual(call?.body["sub_id"] as? Int, 502)
         XCTAssertNil(call?.body["url"])
@@ -415,7 +415,7 @@ final class SubscriptionTests: XCTestCase {
         let subs = api.store()
         await subs.load()
         let df = subs.subs.first { $0.name == "Daring Fireball" }!
-        await subs.unfollow(df)
+        await subs.unfollow(df, from: "browse")
         XCTAssertTrue(subs.subs.contains { $0.id == df.id })
         XCTAssertEqual(subs.error, "Couldn’t unfollow Daring Fireball. Nope.")
         XCTAssertNil(subs.banner)
@@ -534,10 +534,10 @@ final class SubscriptionTests: XCTestCase {
         let design = subs.subs.first { $0.name == "+design" }!
         // While Daring Fireball's unfollow is out, +design's goes through; then Daring Fireball's fails.
         api.during["read/following/mine/delete"] = {
-            await subs.unfollow(design)
+            await subs.unfollow(design, from: "browse")
             api.failing = ["read/following/mine/delete"]
         }
-        await subs.unfollow(df)
+        await subs.unfollow(df, from: "browse")
         XCTAssertTrue(subs.subs.contains { $0.id == df.id })
         XCTAssertFalse(subs.subs.contains { $0.id == design.id })
     }

@@ -79,7 +79,7 @@ extension Screenshots {
         // Removes that one subscription (by its ID, which only that run's follow made) and stops.
         if let id = ProcessInfo.processInfo.environment["DISPATCH_TRY_CLEANUP"].flatMap(Int.init) {
             if let left = c.subs.subs.first(where: { $0.subID == id }) {
-                await c.subs.unfollow(left)
+                await c.subs.unfollow(left, from: nil)
                 await c.subs.load()
                 note("cleanup: unfollowed \(left.name) (sub \(id)); still listed: \(c.subs.subs.contains { $0.subID == id }); error: \(c.subs.error ?? "none")")
             } else {
@@ -96,13 +96,13 @@ extension Screenshots {
         func followThenUnfollow(_ step: String, show: () async -> Void) async {
             guard writes else { note("\(step): looked only, no follow or unfollow"); await show(); return }
             do {
-                let sub = try await c.subs.follow(site)
+                let sub = try await c.subs.follow(site, from: "following_list")
                 await c.subs.load()
                 let mine = c.subs.subs.first { sub.subID != nil && $0.subID == sub.subID }
                 note("\(step): followed \(sub.name) (sub \(sub.subID ?? 0)); in the list from WordPress.com: \(mine != nil)")
                 await show()
                 // Only the subscription this follow made, identified by its ID.
-                if let mine { await c.subs.unfollow(mine) } else { note("\(step): couldn't identify the new subscription, left it followed") }
+                if let mine { await c.subs.unfollow(mine, from: nil) } else { note("\(step): couldn't identify the new subscription, left it followed") }
                 await c.subs.load()
                 note("\(step): unfollowed; still listed: \(c.subs.subscription(for: site) != nil); error: \(c.subs.error ?? "none")")
                 c.subs.banner = nil
@@ -304,7 +304,7 @@ extension Screenshots {
         if ProcessInfo.processInfo.environment["DISPATCH_TRY_FOLLOW"] == "1", complete,
            let site = c.browse.recommended?.first, c.subs.subscription(for: site) == nil {
             do {
-                let sub = try await c.subs.follow(site)
+                let sub = try await c.subs.follow(site, from: "following_list")
                 note("followed \(site.name) (sub \(sub.subID ?? 0)); Following now: \(c.subs.subscription(for: site) != nil); banner: \(c.subs.banner?.message ?? "none")")
                 await shot("a5-followed", after: 1.5)
                 // Undo only this follow: the banner must still be for the subscription it made.

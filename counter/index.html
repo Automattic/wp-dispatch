@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch counts</title>
+<link rel="icon" href="https://dispatchapp.space.fast/favicon.png">
+<style>
+  /* The website's colours and type (site/index.html), for a private page that's only numbers. */
+  :root {
+    --bg: #fdfcfc; --surface: #f1f0ee; --text: #141414; --muted: #777169;
+    --line: rgba(0, 0, 0, 0.08); --accent: #3858e9; --second: #b7b2aa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e0e0e; --surface: #1f1f1f; --text: #ebebeb; --muted: #8a8a8a; --line: rgba(255, 255, 255, 0.1); --accent: #7b90ff; --second: #555; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  main { padding: 28px clamp(16px, 3vw, 48px) 48px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 24px; }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .big { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 28px; }
+  .stat { background: var(--surface); border-radius: 12px; padding: 16px 18px; }
+  .stat .n { font-size: 34px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stat .k { font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 28px 40px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 400; font-size: 12px; }
+  td.num, th.num { text-align: right; padding-left: 12px; }
+  .chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; margin: 6px 0 4px; }
+  .day { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; height: 100%; }
+  .day span { display: block; border-radius: 2px; min-height: 0; }
+  .first { background: var(--accent); }
+  .update { background: var(--second); }
+  .key { display: flex; gap: 14px; color: var(--muted); font-size: 12px; }
+  .key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .error { color: #c0392b; }
+  .wide { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Dispatch counts</h1><span class="meta" id="asof">Loading…</span></header>
+  <div class="big" id="big"></div>
+  <div class="grid">
+    <section class="wide">
+      <h2>Downloads, last 30 days</h2>
+      <div class="chart" id="chart"></div>
+      <div class="key"><span><i class="first"></i>First-time</span><span><i class="update"></i>Updates</span></div>
+    </section>
+    <section><h2>Updates by version</h2><table id="paths"></table></section>
+    <section><h2>First-time downloads by version</h2><table id="firsts"></table></section>
+    <section><h2>Versions in use</h2><table id="versions"></table></section>
+    <section><h2>macOS in use</h2><table id="macos"></table></section>
+    <section class="wide"><h2>Usage</h2><table id="events"></table></section>
+  </div>
+</main>
+<script src="counts.js"></script>
+</body>
+</html>

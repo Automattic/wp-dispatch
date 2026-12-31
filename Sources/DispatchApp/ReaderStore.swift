@@ -622,6 +622,7 @@ final class ReaderStore: ObservableObject {
     /// Flips the like right away, then settles on WordPress.com's answer (or flips back).
     func toggleLike(_ post: ReaderPost) async {
         guard let t = likeTarget(post), let before = likeState(post) else { return }
+        let session = Telemetry.shared.session
         let key = "\(t.site)-\(t.post)"
         let like = !before.liked
         likes[key] = LikeState(liked: like, count: max(0, before.count + (like ? 1 : -1)))
@@ -630,6 +631,7 @@ final class ReaderStore: ObservableObject {
         do {
             let r = try JSONDecoder().decode(Response.self, from: try await store.request(path, method: "POST"))
             likes[key] = LikeState(liked: r.i_like, count: r.like_count)
+            if like { Telemetry.shared.count(.postLiked, session: session) }
         } catch {
             likes[key] = before
             self.error = (like ? "Couldn’t like it. " : "Couldn’t remove your like. ") + friendly(error)
@@ -695,6 +697,7 @@ final class ReaderStore: ObservableObject {
         if feed == .saved { posts = saved }
         persist()
 
+        let session = Telemetry.shared.session
         Task {
             do {
                 for key in keys {
@@ -706,6 +709,7 @@ final class ReaderStore: ObservableObject {
                     }
                 }
                 persist()
+                if !wasSaved { Telemetry.shared.count(.postSaved, session: session) }
             } catch {
                 (saved, savedKeys) = before
                 if feed == .saved { posts = saved }

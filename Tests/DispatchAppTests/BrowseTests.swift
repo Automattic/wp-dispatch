@@ -146,7 +146,7 @@ final class BrowseTests: XCTestCase {
         await browse.load(subs)
         let site = try XCTUnwrap(browse.recommended?.first)
 
-        try await subs.follow(site)
+        try await subs.follow(site, from: "browse")
         XCTAssertEqual(api.calls.last { $0.method == "POST" }?.body["url"] as? String, "http://jilldennison.com")
         XCTAssertNotNil(subs.subscription(for: site), "the row turns to Following")
         XCTAssertEqual(browse.recommended?.first?.id, site.id, "and stays in the list until Browse reloads")

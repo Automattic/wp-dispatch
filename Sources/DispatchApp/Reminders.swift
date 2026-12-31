@@ -90,6 +90,14 @@ final class Reminders: ObservableObject {
         let title: String
         let due: Date
         var id: String { title }
+        /// For the anonymous usage counts: "Tomorrow Morning" is `tomorrow_morning`.
+        var usageLabel: String { title.lowercased().replacingOccurrences(of: " ", with: "_") }
+    }
+
+    /// A choice picked from a Remind Me menu: sets it, and counts which time was picked.
+    static func picked(_ choice: Choice, _ remind: (Date) -> Void) {
+        remind(choice.due)
+        Telemetry.shared.count(.reminderSet, choice.usageLabel)
     }
 
     /// The times on offer, from now: soon, later today, tomorrow, next week.

@@ -57,7 +57,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     @Published var commentsPlace = CommentsPlace.saved(Demo.isOn ? nil : UserDefaults.standard.string(forKey: "commentsPlace")) {
-        didSet { if !Demo.isOn { UserDefaults.standard.set(commentsPlace.rawValue, forKey: "commentsPlace") } }
+        didSet {
+            if !Demo.isOn { UserDefaults.standard.set(commentsPlace.rawValue, forKey: "commentsPlace") }
+            if commentsPlace != oldValue { Telemetry.shared.setting("comments_place", commentsPlace.rawValue) }
+        }
     }
     /// The comments column's width, on the right.
     let commentsWidth: CGFloat = 340
@@ -111,7 +114,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
     /// A Dock icon even while Dispatch lives in the menu bar. As a window it always has one.
     @Published var showInDock = UserDefaults.standard.bool(forKey: "showInDock") {
-        didSet { UserDefaults.standard.set(showInDock, forKey: "showInDock"); updateDockIcon() }
+        didSet {
+            UserDefaults.standard.set(showInDock, forKey: "showInDock"); updateDockIcon()
+            if showInDock != oldValue { Telemetry.shared.setting("show_in_dock", showInDock) }
+        }
     }
     /// A login item, through macOS's own list (System Settings → General → Login Items).
     @Published var opensAtLogin = !Demo.isOn && SMAppService.mainApp.status == .enabled {
@@ -119,6 +125,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             guard !Demo.isOn, opensAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
             do {
                 try opensAtLogin ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                Telemetry.shared.setting("open_at_login", opensAtLogin)
             } catch {
                 opensAtLogin = SMAppService.mainApp.status == .enabled // say what actually happened
             }
@@ -126,7 +133,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
     /// Launch as a window instead of in the menu bar.
     @Published var opensAsWindow = UserDefaults.standard.bool(forKey: "opensAsWindow") {
-        didSet { UserDefaults.standard.set(opensAsWindow, forKey: "opensAsWindow") }
+        didSet {
+            UserDefaults.standard.set(opensAsWindow, forKey: "opensAsWindow")
+            if opensAsWindow != oldValue { Telemetry.shared.setting("open_as_window", opensAsWindow) }
+        }
     }
 
     /// Which way to manage the sites you follow (gear → Subscriptions). Three to try side by side:
@@ -145,6 +155,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var subsStyle = SubsStyle(rawValue: UserDefaults.standard.string(forKey: "subsStyle") ?? "") ?? .list {
         didSet {
             UserDefaults.standard.set(subsStyle.rawValue, forKey: "subsStyle")
+            if subsStyle != oldValue { Telemetry.shared.setting("subs_style", subsStyle.rawValue) }
             paletteOpen = false
             if subsStyle == .palette { browseTab = .suggested }
             if sitePage != nil { closeDetail() }
@@ -358,27 +369,33 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             NSApp.activate(ignoringOtherApps: true)
             if window?.isMiniaturized == true { window?.deminiaturize(nil) }
             window?.makeKeyAndOrderFront(nil)
+            Telemetry.shared.count(.panelShown, "window")
         case .attached:
-            if !panel.isVisible || panel.alphaValue == 0 { showPanel() }
+            if !panel.isVisible || panel.alphaValue == 0 {
+                showPanel()
+                Telemetry.shared.count(.panelShown, "menubar")
+            }
         }
     }
 
     /// From a banner or a reminder: bring Dispatch up with this notification open.
-    func open(_ note: Note) {
+    /// `from` is where it was opened, for the usage counts: a banner, or the Later list.
+    func open(_ note: Note, from: String = "banner") {
         mode == .detached ? reopen() : (panel.isVisible && panel.alphaValue > 0 ? () : showPanel())
         switchSection(.notifications)
-        select(note)
+        select(note, from: from)
     }
 
     /// A reminder's item: its notification if it's still in the list, its post, or its page in the browser.
     /// From its banner, opening it is acting on it, so the reminder goes; from Later it stays until Done.
     func open(_ r: Reminder, clear: Bool = true) {
         if clear { Reminders.shared.cancel(r.id) }
-        if let id = r.noteID, let note = store.notes.first(where: { $0.id == id }) { return open(note) }
+        let from = clear ? "banner" : "later"
+        if let id = r.noteID, let note = store.notes.first(where: { $0.id == id }) { return open(note, from: from) }
         if let post = r.post {
             mode == .detached ? reopen() : (panel.isVisible && panel.alphaValue > 0 ? () : showPanel())
             if !showsPosts { switchSection(.reader) }
-            select(post)
+            select(post, from: from)
             return
         }
         if let s = r.url, let url = URL(string: s) { openLink(url) }
@@ -386,7 +403,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// At launch: open as a window if that's the setting.
     func applyLaunchMode() {
-        if opensAsWindow && store.isConnected { detach() } else { updateDockIcon() }
+        if opensAsWindow && store.isConnected { detach(byPerson: false) } else { updateDockIcon() }
     }
 
     // MARK: Status item
@@ -404,7 +421,10 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     @Published var menuBarCount = MenuBarCount(rawValue: UserDefaults.standard.string(forKey: "menuBarCount") ?? "") ?? .all {
-        didSet { UserDefaults.standard.set(menuBarCount.rawValue, forKey: "menuBarCount"); updateBadge(store.notes) }
+        didSet {
+            UserDefaults.standard.set(menuBarCount.rawValue, forKey: "menuBarCount"); updateBadge(store.notes)
+            if menuBarCount != oldValue { Telemetry.shared.setting("menu_bar_count", menuBarCount.rawValue) }
+        }
     }
 
     private func updateBadge(_ notes: [Note]) {
@@ -432,9 +452,13 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             } else {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
+                Telemetry.shared.count(.panelShown, "window")
             }
         case .attached:
-            panel.isVisible && panel.alphaValue > 0 ? hidePanel() : showPanel()
+            if panel.isVisible && panel.alphaValue > 0 { hidePanel() } else {
+                showPanel()
+                Telemetry.shared.count(.panelShown, "menubar")
+            }
         }
     }
 
@@ -512,6 +536,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     func switchSection(_ new: Section) {
         guard new != section else { return }
+        Telemetry.shared.count(.sectionViewed, new.rawValue)
         if !Demo.isOn { UserDefaults.standard.set(new.rawValue, forKey: "section") }
         if mode == .attached && showDetail { closeDetail() } else { clearSelection() }
         paletteOpen = false
@@ -560,7 +585,8 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         reader.show(.blogs)
     }
 
-    func select(_ note: Note) {
+    func select(_ note: Note, from: String? = nil) {
+        if selectedID != note.id { Telemetry.shared.count(.postOpened, from ?? section.rawValue) }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) { selectedID = note.id }
         keptVisible.insert(note.id)
         store.markRead(note)
@@ -594,6 +620,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// B: a site's page in the reader pane.
     func showSitePage(_ site: SiteCandidate) {
+        if sitePage?.id != site.id { Telemetry.shared.count(.sitePreviewed) }
         selectedID = nil
         selectedPostID = nil
         currentPost = nil
@@ -623,7 +650,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { browseTab = tab }
     }
 
-    func select(_ post: ReaderPost) {
+    /// `from` is where it was opened, for the usage counts; the place it's in when left out.
+    func select(_ post: ReaderPost, from: String? = nil) {
+        if selectedPostID != post.id { Telemetry.shared.count(.postOpened, from ?? section.rawValue) }
         siteReturn = section == .browse ? (sitePage ?? siteReturn) : nil
         sitePage = nil
         currentPost = post
@@ -878,7 +907,9 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// `dropped` is where the panel was let go; otherwise reuse the last window frame.
-    func detach(dropped: NSRect? = nil) {
+    /// `byPerson` is false when it opens as a window at launch, which the usage counts leave out.
+    func detach(dropped: NSRect? = nil, byPerson: Bool = true) {
+        if byPerson && mode != .detached { Telemetry.shared.count(.windowDetached) }
         let window = self.window ?? makeWindow()
         // From the panel when it's open; otherwise (at launch) straight to the window's spot.
         var target = dropped ?? savedWindowFrame ?? centeredWindowFrame()
@@ -909,6 +940,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
     /// Back to the menu bar. `show` re-opens the panel right away.
     func attach(show: Bool = true) {
         guard let window else { return }
+        if mode == .detached { Telemetry.shared.count(.windowAttached) }
         savedWindowFrame = window.frame
         window.orderOut(nil)
         mode = .attached
@@ -1094,7 +1126,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             menu.addItem(.separator())
         }
         for (i, choice) in Reminders.choices().enumerated() {
-            menu.addItem(ClosureMenuItem("\(choice.title) — \(Reminders.describe(choice.due))", key: "\(i + 1)") { target(choice.due) })
+            menu.addItem(ClosureMenuItem("\(choice.title) — \(Reminders.describe(choice.due))", key: "\(i + 1)") { Reminders.picked(choice, target) })
         }
         if Reminders.shared.reminder(id) != nil {
             menu.addItem(.separator())

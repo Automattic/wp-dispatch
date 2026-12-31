@@ -172,7 +172,7 @@ struct SubscriptionMenuItems: View {
         }
         Button("Open Site in Browser") { if let url = URL(string: sub.siteAddress) { openLink(url) } }
         Divider()
-        Button("Unfollow \(sub.name)", role: .destructive) { Task { await subs.unfollow(sub) } }
+        Button("Unfollow \(sub.name)", role: .destructive) { Task { await subs.unfollow(sub, from: "following_list") } }
     }
 }
 
@@ -257,9 +257,9 @@ struct CandidateRow: View {
     private func toggle(_ following: Bool) {
         busy = true
         Task {
-            if let sub = subs.subscription(for: candidate), following { await subs.unfollow(sub) }
+            if let sub = subs.subscription(for: candidate), following { await subs.unfollow(sub, from: "following_list") }
             else {
-                do { try await subs.follow(candidate) }
+                do { try await subs.follow(candidate, from: "following_list") }
                 catch { subs.error = "Couldn’t follow \(candidate.name). " + friendly(error) }
             }
             busy = false
@@ -302,7 +302,7 @@ struct CandidateCard: View {
                 }
                 Spacer(minLength: 4)
                 FollowButton(following: sub != nil, busy: busy) {
-                    if let sub { busy = true; Task { await subs.unfollow(sub); busy = false } }
+                    if let sub { busy = true; Task { await subs.unfollow(sub, from: "following_list"); busy = false } }
                     else { follow() }
                 }
                 .help(sub != nil ? "Unfollow" : "Follow")
@@ -331,7 +331,7 @@ struct CandidateCard: View {
     func follow() {
         busy = true
         Task {
-            do { onFollowed(try await subs.follow(candidate)) }
+            do { onFollowed(try await subs.follow(candidate, from: "following_list")) }
             catch { subs.error = "Couldn’t follow \(candidate.name). " + friendly(error) }
             busy = false
         }
@@ -464,7 +464,7 @@ struct FollowingList: View {
 
     private func follow(_ cand: SiteCandidate) {
         Task {
-            do { let sub = try await subs.follow(cand); query.followed = sub.id; query.clear() }
+            do { let sub = try await subs.follow(cand, from: "following_list"); query.followed = sub.id; query.clear() }
             catch { subs.error = "Couldn’t follow \(cand.name). " + friendly(error) }
         }
     }
@@ -575,14 +575,14 @@ struct SitePage: View {
                         // Unfollows at once, with Undo in the banner over the list, as in A and C.
                         FollowButton(following: true, busy: busy) {
                             busy = true
-                            Task { await subs.unfollow(sub); busy = false }
+                            Task { await subs.unfollow(sub, from: "site_page"); busy = false }
                         }
                         .help("Unfollow \(sub.name)")
                     } else {
                         FollowButton(following: false, busy: busy) {
                             busy = true
                             Task {
-                                do { try await subs.follow(shown) }
+                                do { try await subs.follow(shown, from: "site_page") }
                                 catch { subs.error = "Couldn’t follow \(shown.name). " + friendly(error) }
                                 busy = false
                             }
@@ -830,7 +830,7 @@ struct FollowPalette: View {
         Task {
             do {
                 // A feed found without IDs comes back with them: follow waits for the list to reload.
-                let sub = try await subs.follow(cand)
+                let sub = try await subs.follow(cand, from: "following_list")
                 query.followed = sub.id
                 if thenOpen { open(cand) }
             } catch { subs.error = "Couldn’t follow \(cand.name). " + friendly(error) }

@@ -30,10 +30,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.applyLaunchMode()
         Screenshots.stage(controller)
         Feedback.stageForTest(controller)
+        Telemetry.shared.start() // does nothing in demo mode, staged runs or tests
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         ImagePreview.clearDownloads()
+        Telemetry.shared.flushAtQuit()
     }
 
     // A Dock icon click, or ⌘-Tab to Dispatch with nothing of it showing.

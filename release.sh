@@ -22,6 +22,11 @@
 set -e
 cd "${0:A:h}"
 SITE_URL=https://dispatchapp.space.fast
+# Dispatch's own download counter (counter/, docs/usage-counts.md). Empty: downloads go straight to
+# the zip, as before. Once the counter is live, put https://dispatch-counts.space.fast after the "-"
+# below: /download and the appcast's update URL then go through it, so first-time downloads and Sparkle
+# updates are counted apart. RELEASE_COUNTER overrides it for one run (a --dry-run to see the difference).
+COUNTER=${RELEASE_COUNTER-}
 SPACE_ID=spc_6f81e0c2ca994ef597cc94eb55f421d5 # the "dispatchapp" Space, as in site/.spacefast/space.json
 TEAM_ID=PZYM8XX95Q
 IDENTITY="Developer ID Application: Automattic, Inc. ($TEAM_ID)"
@@ -120,6 +125,10 @@ ZIP=$SITE/releases/Dispatch-$VERSION.zip
 rm -rf $SITE/releases/*.zip(N) $SITE/releases/*.delta(N) $SITE/releases/old_updates
 cp "$ZIP_IN" "$ZIP"
 
+# Where Sparkle downloads it: through the counter (counted as an update) when it's on.
+ENCLOSURE=$SITE_URL/releases/Dispatch-$VERSION.zip
+[[ -n "$COUNTER" ]] && ENCLOSURE=$COUNTER/update/$VERSION.zip
+
 # Sign the zip, and check the signature before it goes in the appcast.
 SIG=$($TOOLS/sign_update --account dispatch -p "$ZIP")
 $TOOLS/sign_update --account dispatch --verify "$ZIP" "$SIG" || fail "The zip's EdDSA signature didn't verify."
@@ -140,7 +149,7 @@ MIN_OS=$(plist LSMinimumSystemVersion $INFO)
   print "            <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>"
   print "            <sparkle:minimumSystemVersion>$MIN_OS</sparkle:minimumSystemVersion>"
   print -n '            <description><![CDATA['; cat $NOTES; print ']]></description>'
-  print "            <enclosure url=\"$SITE_URL/releases/Dispatch-$VERSION.zip\" length=\"$LENGTH\" type=\"application/octet-stream\" sparkle:edSignature=\"$SIG\"/>"
+  print "            <enclosure url=\"$ENCLOSURE\" length=\"$LENGTH\" type=\"application/octet-stream\" sparkle:edSignature=\"$SIG\"/>"
   print '        </item>'
   print '    </channel>'
   print '</rss>'
@@ -155,8 +164,14 @@ sed -i '' -E "s#(const VERSION = )\"[^\"]*\"#\1\"$VERSION\"#" $SITE/sim.js
 # The public release log, from every release's notes.
 node tools/release/log.mjs $SITE
 
-# /download gets this zip.
-print -r -- "/download /releases/Dispatch-$VERSION.zip 302" > $SITE/_redirects
+# /download gets this zip. With the counter on, /download goes through it (counted as a first-time
+# download), and it sends people to /get/latest.zip, which always names the current zip.
+if [[ -n "$COUNTER" ]]; then
+  { print -r -- "/download $COUNTER/download 302"
+    print -r -- "/get/latest.zip /releases/Dispatch-$VERSION.zip 302"; } > $SITE/_redirects
+else
+  print -r -- "/download /releases/Dispatch-$VERSION.zip 302" > $SITE/_redirects
+fi
 
 if $DRY_RUN; then
   print "Dry run: nothing published, and site/ is unchanged. The release is staged in $SITE/:"

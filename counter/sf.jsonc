@@ -1,0 +1,7 @@
+{
+  "$schema": "https://spacefast.com/schemas/sf.json",
+  "name": "dispatch-counts",
+  "runtime": { "kind": "functions" },
+  // Deletes install rows past 90 days, even on a day no batches arrive.
+  "crons": [{ "path": "/api/prune", "schedule": "daily" }]
+}
