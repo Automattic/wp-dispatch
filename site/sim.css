@@ -238,7 +238,7 @@
 .sim-icon.on { color: var(--s-accent); }
 .sim-like { height: 26px; min-width: 26px; padding: 0 5px; border-radius: 7px; display: flex; align-items: center; gap: 3px; color: var(--s-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .sim-like:hover { background: var(--s-fill); }
-.sim-like svg { width: 19px; height: 19px; } /* SF "star" at 14pt semibold */
+.sim-like svg { width: 16.5px; height: 16.5px; } /* SF "star" at 13pt medium, like the toolbar's other icons */
 .sim-like.liked { color: var(--s-like); }
 .sim-likes { display: inline-flex; align-items: center; gap: 2px; vertical-align: -1px; }
 .sim-likes svg { width: 11.5px; height: 11.5px; } /* the SF Symbols' size at 11pt */
@@ -305,7 +305,7 @@
 @keyframes sim-rise { from { opacity: 0; transform: translateY(10px) scale(.85); } }
 .sim-add { width: 34px; height: 34px; border-radius: 50%; background: var(--s-fill-2); display: grid; place-items: center; color: var(--s-muted); flex: none; }
 .sim-add svg { width: 15px; height: 15px; }
-.sim-clist { box-sizing: border-box; height: 160px; overflow: hidden; padding: 4px 16px 0; } /* the app's minHeight */
+.sim-clist { box-sizing: border-box; height: 163.5px; overflow: hidden; padding: 4px 16px 0; } /* the app's drawer list, measured by the drift check */
 .sim-clist .sim-cmt { margin-bottom: 4px; animation: sim-in .35s ease both; }
 @keyframes sim-in { from { opacity: 0; transform: translateY(6px); } }
 .sim-clist .sim-bubble { flex: 0 1 auto; line-height: 1.55; font-size: 12.5px; } /* short comments, short bubbles */
@@ -332,7 +332,7 @@
 }
 @media (prefers-reduced-motion: reduce) { .sim-star.pop svg, .sim-star.unpop svg, .sim-star.pop::before, .sim-star.pop::after { animation: none; } }
 .sim-acts .replying { color: var(--s-accent); }
-.sim-composer { padding: 8px 16px 18px; }
+.sim-composer { padding: 8px 16px 12px; }
 .sim-replyto { color: var(--s-muted); font-size: 11px; margin-bottom: 5px; }
 .sim-field { display: flex; gap: 8px; align-items: center; }
 .sim-input { box-sizing: border-box; flex: 1; min-height: 31px; border-radius: 14px; background: var(--s-fill-2); padding: 8px 11px; font-size: 12.5px; line-height: 15px; color: var(--s-faint); }
@@ -344,8 +344,6 @@
 .sim-send.ready { color: var(--s-accent); }
 
 /* Resize handle, key hints, toast, cursor */
-/* The grip stays centered under the list, even with the reader open. */
-.sim-handle { position: absolute; bottom: 5px; right: 172px; width: 36px; height: 4px; border-radius: 9px; background: var(--s-grip); }
 
 /* ⋯ menu and hovercards */
 .sim-menu, .sim-card {
