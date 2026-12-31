@@ -100,7 +100,7 @@ struct LikeButton: View {
         let liked = state?.liked ?? false
         Button(action: action) {
             HStack(spacing: 3) {
-                LikeStar(liked: state?.liked, size: 14)
+                LikeStar(liked: state?.liked, size: ToolbarIcon.size, weight: ToolbarIcon.weight)
                 if let count = state?.count, count > 0 {
                     Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
                         .contentTransition(.numericText(value: Double(count)))
@@ -125,6 +125,7 @@ struct LikeButton: View {
 struct LikeStar: View {
     let liked: Bool?
     var size: CGFloat = 12
+    var weight: Font.Weight = .semibold
     var idle: Color = .secondary
     @State private var likes = 0
     @State private var unlikes = 0
@@ -134,7 +135,7 @@ struct LikeStar: View {
     var body: some View {
         let on = liked ?? false
         Image(systemName: on ? "star.fill" : "star")
-            .font(.system(size: size, weight: .semibold))
+            .font(.system(size: size, weight: weight))
             .foregroundStyle(on ? Color.like : idle)
             .keyframeAnimator(initialValue: Pop(), trigger: likes) { star, p in
                 star.scaleEffect(p.scale).rotationEffect(.degrees(p.angle))
@@ -215,34 +216,19 @@ private struct LikeSparks: View {
     }
 }
 
-/// Drag the bottom edge of the attached panel to set its height.
+/// Drag the bottom edge of the attached panel to set its height. Nothing is drawn: as on a Mac
+/// window's edge, the pointer turns into the up-down resize cursor over it.
 struct HeightHandle: View {
     @EnvironmentObject var c: PanelController
-    @State private var hovering = false
-    @State private var dragging = false
 
     var body: some View {
-        ZStack {
-            ResizeArea(
-                onHover: { hovering = $0 },
-                onBegin: { dragging = true; c.beginResize() },
-                onChange: { c.updateResize() },
-                onEnd: { dragging = false; c.endResize() })
-            // The whole bottom edge drags, but the grip stays centered under the list, which is
-            // the part hanging from the menu bar. Centered on the full panel it landed under the
-            // reader, next to the divider.
-            Capsule()
-                .fill(Color.primary.opacity(hovering || dragging ? 0.4 : 0.14))
-                .frame(width: dragging ? 48 : 36, height: 4)
-                .driftTag("grip")
-                .frame(width: c.listWidth)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .allowsHitTesting(false)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 14)
-        .animation(.easeOut(duration: 0.15), value: hovering)
-        .animation(.spring(response: 0.25), value: dragging)
+        ResizeArea(
+            onHover: { _ in },
+            onBegin: { c.beginResize() },
+            onChange: { c.updateResize() },
+            onEnd: { c.endResize() })
+            .frame(maxWidth: .infinity)
+            .frame(height: 6)
     }
 }
 
@@ -373,6 +359,14 @@ struct WindowDragArea: NSViewRepresentable {
     }
 }
 
+/// One size and weight for every icon in the reader's toolbar (like, save, remind, open, close, back),
+/// so no symbol looks bigger or bolder than its neighbours.
+enum ToolbarIcon {
+    static let size: CGFloat = 13
+    static let weight: Font.Weight = .medium
+    static var font: Font { .system(size: size, weight: weight) }
+}
+
 struct IconButton: View {
     let symbol: String
     let help: String
@@ -390,7 +384,7 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(ToolbarIcon.font)
                 .foregroundStyle(tint ?? .secondary)
                 .frame(width: 26, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
