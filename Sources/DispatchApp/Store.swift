@@ -134,6 +134,7 @@ final class Store: ObservableObject {
             Credentials.set("tokenExpires", t.expires.map { String($0.timeIntervalSince1970) })
             sessionExpired = false
             token = t.value
+            Telemetry.shared.count(.signedIn)
             NSApp.activate(ignoringOtherApps: true)
             await refresh()
         } catch {
@@ -150,10 +151,15 @@ final class Store: ObservableObject {
             signOutError = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
             return
         }
+        // Counted under the old install ID; endSession() then drops what's waiting and starts a new one.
+        Telemetry.shared.count(.signedOut)
+        Telemetry.shared.flush(cancellable: false)
         endSession()
     }
 
     private func endSession() {
+        // A new install ID for whoever signs in next: two accounts never share one.
+        Telemetry.shared.newInstallID()
         signOutError = nil
         token = nil
         userID = nil

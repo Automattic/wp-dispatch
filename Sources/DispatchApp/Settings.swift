@@ -115,6 +115,8 @@ private struct Hint: View {
 private struct GeneralSettings: View {
     @EnvironmentObject var c: PanelController
     @EnvironmentObject var store: Store
+    /// Telemetry keeps it in UserDefaults; mirrored here so the box redraws when ticked.
+    @State private var sharesUsage = Telemetry.shared.isEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -129,6 +131,15 @@ private struct GeneralSettings: View {
             }
             SettingsRow(label: "Introduction:") {
                 Button("Show Again") { c.showIntroduction() }
+            }
+            SettingsRow(label: "Privacy:") {
+                Toggle("Share anonymous usage counts", isOn: Binding(get: { sharesUsage },
+                                                                     set: { Telemetry.shared.isEnabled = $0; sharesUsage = $0 }))
+                Hint("Which parts of Dispatch get used, and which versions. Never your account or what you read.")
+                Link("Learn More", destination: Telemetry.privacyPage)
+                    .font(.system(size: 11))
+                    .padding(.leading, 20)
+                    .padding(.top, -3)
             }
             Divider()
             SettingsRow(label: "Updates:") {

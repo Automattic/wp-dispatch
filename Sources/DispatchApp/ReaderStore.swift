@@ -612,6 +612,7 @@ final class ReaderStore: ObservableObject {
         do {
             let r = try JSONDecoder().decode(Response.self, from: try await store.request(path, method: "POST"))
             likes[key] = LikeState(liked: r.i_like, count: r.like_count)
+            if like { Telemetry.shared.count(.postLiked) }
         } catch {
             likes[key] = before
             self.error = (like ? "Couldn’t like it. " : "Couldn’t remove your like. ") + friendly(error)
@@ -684,6 +685,7 @@ final class ReaderStore: ObservableObject {
                     }
                 }
                 persist()
+                if !wasSaved { Telemetry.shared.count(.postSaved) }
             } catch {
                 (saved, savedKeys) = before
                 if feed == .saved { posts = saved }

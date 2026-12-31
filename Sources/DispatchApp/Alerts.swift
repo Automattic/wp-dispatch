@@ -39,6 +39,7 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
 
     func set(_ kind: Kind, _ on: Bool) {
         UserDefaults.standard.set(on, forKey: "alert.\(kind.rawValue)")
+        Telemetry.shared.setting("alert.\(kind.rawValue)", on)
         if on { requestPermission() }
     }
 
@@ -253,13 +254,19 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
             }
             if let note { c.store.markRead(note) }
             Task {
-                do { _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: target.comment ?? ids?.comment) }
+                do {
+                    _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: target.comment ?? ids?.comment)
+                    Telemetry.shared.count(.commentSent, "banner")
+                }
                 catch { replyFailed(noteID, account: account, text: text, why: friendly(error)) }
             }
         case "read":
             if let note { c.store.markRead(note) }
         case "later":
-            if let note { Reminders.shared.remind(note, at: .now.addingTimeInterval(3600)) }
+            if let note {
+                Reminders.shared.remind(note, at: .now.addingTimeInterval(3600))
+                Telemetry.shared.count(.reminderSet, "in_1_hour")
+            }
         case "snooze":
             if let reminderID { Reminders.shared.snooze(reminderID, until: .now.addingTimeInterval(3600)) }
         case "done":

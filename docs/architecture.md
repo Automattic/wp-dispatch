@@ -147,9 +147,13 @@ Post HTML is untrusted: it's whatever the author wrote, and posts from self-host
 
 ## Demo mode: `Demo.swift`
 
-For the website's drift check. `DISPATCH_DEMO=<site/demo-data.json>` makes `Store.request` answer from `DemoAPI`, which turns the website's made-up data into WordPress.com-shaped responses, so the app's real decoding and views run on it. App data (sign-in, saves) goes to a temporary folder, and Sparkle is off. `DISPATCH_RENDER=<folder>` also skips the status item, draws each scene in `Demo.scenes` into an offscreen window, and writes `<scene>.png` plus `<scene>.json`, the frames of every `.driftTag`. `driftTag` and `driftScope` do nothing in a normal run.
+For the website's drift check. `DISPATCH_DEMO=<site/demo-data.json>` makes `Store.request` answer from `DemoAPI`, which turns the website's made-up data into WordPress.com-shaped responses, so the app's real decoding and views run on it. App data (sign-in, saves) goes to a temporary folder, and Sparkle and the usage counts are off. `DISPATCH_RENDER=<folder>` also skips the status item, draws each scene in `Demo.scenes` into an offscreen window, and writes `<scene>.png` plus `<scene>.json`, the frames of every `.driftTag`. `driftTag` and `driftScope` do nothing in a normal run.
 
 ## Sign-in and updates
 
 - **Sign-in:** an implicit-grant OAuth flow over a localhost listener. See [auth.md](auth.md).
 - **Updates:** `Updates.swift` wraps `SPUStandardUpdaterController`. The feed URL and public key are in `Info.plist`. See [releasing.md](releasing.md).
+
+## Usage counts: `Telemetry.swift`
+
+Anonymous counts of which parts get used, sent to Dispatch's own counter (`counter/`). Calls are one line where the thing happens (`Telemetry.shared.count(.sectionViewed, "browse")`); names and labels come from `Telemetry.Event`, which must match `counter/events.json` (a test checks). Off in demo mode, staged runs and tests; Settings → General turns it off. What's sent and why: [usage-counts.md](usage-counts.md).

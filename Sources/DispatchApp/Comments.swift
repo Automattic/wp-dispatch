@@ -171,6 +171,7 @@ struct CommentsDrawer: View {
             defer { sending = false }
             do {
                 var new = try await reader.postComment(text, site: site, post: post, replyingTo: replyTo?.id)
+                Telemetry.shared.count(.commentSent, "reader")
                 var list = comments ?? []
                 // Replies go after the parent's existing replies; new comments go at the end.
                 if let parent = replyTo, let p = list.firstIndex(where: { $0.id == parent.id }) {

@@ -336,11 +336,13 @@ final class SubscriptionStore: ObservableObject {
 
     // MARK: Following
 
-    /// Follows it, adds it to the list, and offers Undo.
+    /// Follows it, adds it to the list, and offers Undo. `from` is where, for the usage counts:
+    /// `browse`, `site_page` or `following_list`.
     @discardableResult
-    func follow(_ c: SiteCandidate) async throws -> Subscription {
+    func follow(_ c: SiteCandidate, from: String) async throws -> Subscription {
         let sub = try await follow(url: c.followURL, fallback: Subscription(blogID: c.blogID, feedID: c.feedID, name: c.name,
                                                                             url: c.followURL, icon: c.icon))
+        Telemetry.shared.count(.siteFollowed, from)
         banner = Banner(message: "Following \(sub.name). New posts show up in Following.", undo: .unfollow(sub))
         return sub
     }
@@ -369,7 +371,8 @@ final class SubscriptionStore: ObservableObject {
     }
 
     /// Takes it off the list right away; puts it back and says why if WordPress.com says no.
-    func unfollow(_ sub: Subscription) async {
+    /// `from` is where, for the usage counts; nil for an Undo, which isn't counted.
+    func unfollow(_ sub: Subscription, from: String?) async {
         let account = self.account
         edits += 1
         subs.removeAll { $0.id == sub.id }
@@ -381,6 +384,7 @@ final class SubscriptionStore: ObservableObject {
                 throw APIError(message: "WordPress.com didn’t unfollow it.")
             }
             guard account == self.account else { return }
+            if let from { Telemetry.shared.count(.siteUnfollowed, from) }
             lookups = [:]
             banner = Banner(message: "Unfollowed \(sub.name).", undo: .follow(sub.url, name: sub.name))
             onChange()
@@ -399,7 +403,7 @@ final class SubscriptionStore: ObservableObject {
         self.banner = nil
         switch banner.undo {
         case .unfollow(let sub):
-            await unfollow(subs.first { $0.id == sub.id } ?? sub)
+            await unfollow(subs.first { $0.id == sub.id } ?? sub, from: nil)
             self.banner = nil
         case .follow(let url, let name):
             do { _ = try await follow(url: url, fallback: Subscription(name: name, url: url)) }

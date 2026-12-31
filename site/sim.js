@@ -123,7 +123,7 @@
       following: new Set(FOLLOWING),
       sel: null, commentsOpen: false, replyTo: null, draft: "", typing: false,
       site: null, // the Reader showing one site's posts (from a hovercard, or a post's site name)
-      settings: null, feedback: null, windowAtLaunch: false, commentsPlace: "below",
+      settings: null, feedback: null, windowAtLaunch: false, commentsPlace: "below", usage: true,
       alerts: { mention: true, comment: true, like: false, follow: false },
       login: true, menu: false, saved: new Set(), read: new Set(), unreadAgain: new Set(), seenPosts: new Set(), unseenAgain: new Set(), reminders: {}, // reminders: item key → "Tomorrow at 9:00 AM"
     };
@@ -288,7 +288,8 @@
       const body = tab === "general"
         ? row("Startup:", box("login", "Open at login", st.login) + box("windowAtLaunch", "Open as a window", st.windowAtLaunch) + hint("Starts as a window instead of in the menu bar."))
           + row("Dock:", box("dock", "Show in Dock", st.dock) + hint("As a window, Dispatch is always in the Dock."))
-          + row("Introduction:", `<button class="btn" data-a="toast" data-v="Shows the introduction again">Show Again</button>`) + "<hr>"
+          + row("Introduction:", `<button class="btn" data-a="toast" data-v="Shows the introduction again">Show Again</button>`)
+          + row("Privacy:", box("usage", "Share anonymous usage counts", st.usage) + hint("Which parts of Dispatch get used, and which versions. Never your account or what you read. <a href=\"#privacy\">Learn More</a>")) + "<hr>"
           + row("Updates:", `<span>Dispatch ${VERSION}</span><button class="btn" data-a="toast" data-v="You're on the latest version">Check for Updates…</button>`)
           + row("Account:", `<span>${esc(ME.name)} (@${esc(ME.handle)})</span><button class="btn" data-a="toast" data-v="Signs out of WordPress.com">Sign Out</button>`)
         : tab === "notifications"

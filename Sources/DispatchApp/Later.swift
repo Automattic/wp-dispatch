@@ -129,7 +129,7 @@ struct RemindItems: View {
 
     @ViewBuilder private var items: some View {
         ForEach(Reminders.choices()) { choice in
-            Button("\(choice.title) — \(Reminders.describe(choice.due))") { remind(choice.due) }
+            Button("\(choice.title) — \(Reminders.describe(choice.due))") { Reminders.picked(choice, remind) }
         }
         if reminders.reminder(id) != nil {
             Divider()

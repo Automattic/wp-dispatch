@@ -237,7 +237,9 @@ struct FeedbackForm: View {
                 let result = await Feedback.send(report, token: token)
                 sending = false
                 switch result {
-                case .success(let s): sent = s
+                case .success(let s):
+                    sent = s
+                    Telemetry.shared.count(.feedbackSent, report.kind)
                 case .failure(let f): error = f.errorDescription
                 }
             }

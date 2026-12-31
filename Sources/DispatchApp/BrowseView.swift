@@ -252,9 +252,9 @@ struct StoryRow: View {
         guard !busy else { return }
         busy = true
         Task {
-            if let sub = subs.subscription(for: site), following { await subs.unfollow(sub) }
+            if let sub = subs.subscription(for: site), following { await subs.unfollow(sub, from: "browse") }
             else {
-                do { _ = try await subs.follow(site) }
+                do { _ = try await subs.follow(site, from: "browse") }
                 catch is CancellationError {} // signed out meanwhile: nothing to say to the next account
                 catch { subs.error = "Couldn’t follow \(site.name). " + friendly(error) }
             }
