@@ -17,7 +17,7 @@
   --s-menubar: rgba(255, 255, 255, 0.4);
   --s-dock: rgba(255, 255, 255, 0.32); --s-dock-edge: rgba(255, 255, 255, 0.5);
   --s-ring: #ececec; --s-popover: rgba(250, 250, 252, 0.9);
-  --s-control: #fff; --s-fill-pill: rgba(0, 0, 0, 0.07); --s-grip: rgba(0, 0, 0, 0.14); --s-accent-sel: rgba(56, 88, 233, 0.16);
+  --s-control: #fff; --s-fill-pill: rgba(0, 0, 0, 0.07); --s-accent-sel: rgba(56, 88, 233, 0.16);
   position: absolute; top: 0; left: 0; width: 1000px; height: 690px; /* DESK_H in sim.js */
   transform-origin: 0 0;
   background: var(--s-bg-desk-3) url(img/wallpaper-light.webp) center / cover no-repeat; /* made-up wallpaper, site/CREDITS.md */
@@ -39,7 +39,7 @@
     --s-mark: rgba(255, 196, 0, 0.25); --s-link: #5aa8ff;
     --s-menubar: rgba(20, 20, 24, 0.35);
     --s-ring: #323232; --s-popover: rgba(48, 48, 52, 0.92);
-    --s-control: #3a3a3d; --s-fill-pill: rgba(255, 255, 255, 0.08); --s-grip: rgba(255, 255, 255, 0.16); --s-accent-sel: rgba(123, 144, 255, 0.2);
+    --s-control: #3a3a3d; --s-fill-pill: rgba(255, 255, 255, 0.08); --s-accent-sel: rgba(123, 144, 255, 0.2);
     --s-dock: rgba(40, 40, 44, 0.42); --s-dock-edge: rgba(255, 255, 255, 0.16);
     background-image: url(img/wallpaper-dark.webp);
   }
@@ -343,7 +343,7 @@
 .sim-send svg { width: 24px; height: 24px; }
 .sim-send.ready { color: var(--s-accent); }
 
-/* Resize handle, key hints, toast, cursor */
+/* Key hints, toast, cursor */
 
 /* ⋯ menu and hovercards */
 .sim-menu, .sim-card {

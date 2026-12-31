@@ -30,6 +30,8 @@ const base = `http://127.0.0.1:${server.address().port}`;
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce" });
+// The time the app staged its scenes at (check.sh sets it), so Later's due times read the same.
+if (process.env.DISPATCH_NOW) await page.clock.setFixedTime(new Date(+process.env.DISPATCH_NOW * 1000));
 for (const scene of scenes) {
   await page.goto(`${base}/tools/drift/stage.html?scene=${scene}`);
   await page.waitForSelector(".sim-row");

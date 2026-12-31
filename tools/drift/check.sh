@@ -18,6 +18,8 @@ const fs = require("fs"), d = require("./site/demo-data.json"), x = require("./s
 for (const k of ["people", "sites", "posts", "feeds"]) Object.assign(d[k], x[k]);
 const swap = Object.fromEntries(x.notes.map((n) => [n.id, n])); d.notes = d.notes.map((n) => swap[n.id] || n);
 fs.writeFileSync(process.argv[1], JSON.stringify(d));' $OUT/demo-data.json
+# One clock for both renders, so a time label can't change between them when the minute turns over.
+export DISPATCH_NOW=$(date +%s)
 DYLD_FRAMEWORK_PATH=$BIN DISPATCH_DEMO=$PWD/$OUT/demo-data.json DISPATCH_RENDER=$PWD/$OUT/app "$BIN/DispatchApp"
 
 node tools/drift/measure.mjs "$PWD" $OUT/site $SCENES
