@@ -165,7 +165,8 @@ struct ReaderSite: Codable, Hashable, Identifiable {
 /// on disk, so the Saved tab opens instantly and offline.
 @MainActor
 final class ReaderStore: ObservableObject {
-    enum Feed: Hashable { case blogs, p2s, saved, site(Int, isFeed: Bool) }
+    /// `sites` is the Sites tab (⋯ → Subscriptions → Sites Tab): what you follow, not posts.
+    enum Feed: Hashable { case blogs, p2s, saved, sites, site(Int, isFeed: Bool) }
 
     @Published private(set) var feed: Feed = .blogs
     @Published private(set) var posts: [ReaderPost] = []
@@ -215,6 +216,7 @@ final class ReaderStore: ObservableObject {
 
     func refresh() async {
         if sites.isEmpty { await loadSubscriptions() }
+        if feed == .sites { onSitesRefresh(); return }
         await syncSaves()
         let feed = self.feed
         isLoading = true
@@ -231,9 +233,28 @@ final class ReaderStore: ObservableObject {
         }
     }
 
+    /// The Sites tab is gone (another way to follow was picked): don't show it or go back to it.
+    func forgetSites() {
+        if previousFeed == .sites { previousFeed = .blogs }
+        if feed == .sites { show(.blogs) }
+    }
+
+    /// The Sites tab's list lives in `SubscriptionStore`; the controller hooks this up.
+    var onSitesRefresh: () -> Void = {}
+
+    /// After a follow or unfollow: names and icons again, and the feeds that list followed sites.
+    func followsChanged() {
+        cache[.blogs] = nil
+        cache[.p2s] = nil
+        Task {
+            await loadSubscriptions()
+            if feed == .blogs || feed == .p2s { await refresh() }
+        }
+    }
+
     func loadMore() async {
         let feed = self.feed
-        guard !isLoading, let current = cache[feed], !current.done else { return }
+        guard !isLoading, feed != .sites, let current = cache[feed], !current.done else { return }
         isLoading = true
         defer { isLoading = false }
         guard let next = try? await fetch(feed, before: current.before) else { return }
@@ -258,12 +279,14 @@ final class ReaderStore: ObservableObject {
             // Newest save first. The last page has no handle; don't page on by date.
             let r = try await get("read/saved?number=40", paging: "page_handle")
             return Page(posts: r.posts, before: r.next_page_handle, done: r.next_page_handle == nil)
+        case .sites:
+            return Page(posts: [], before: nil, done: true)
         case .blogs, .p2s, .site:
             let path = switch feed {
             case .blogs: "read/following?number=20"
             case .p2s: "read/a8c?number=20"
             case .site(let id, let isFeed): Self.streamPath(id, isFeed: isFeed, number: 20)
-            case .saved: ""
+            case .saved, .sites: ""
             }
             let posts = try await get(path).posts
             return Page(posts: posts, before: posts.last?.date, done: posts.isEmpty)
@@ -296,7 +319,7 @@ final class ReaderStore: ObservableObject {
         isFeed ? "read/feed/\(id)/posts?number=\(number)" : "read/sites/\(id)/posts?number=\(number)"
     }
 
-    private func loadSubscriptions() async {
+    func loadSubscriptions() async {
         struct Sub: Decodable {
             let blog_ID: String; let name: String?; let site_icon: String?; let is_wpforteams_site: Bool?
         }
@@ -318,7 +341,7 @@ final class ReaderStore: ObservableObject {
 
     func icon(for post: ReaderPost) -> String? {
         if let img = post.site_icon?.img, !img.isEmpty { return img }
-        return sites[post.site_ID]?.icon
+        return sites[post.site_ID]?.icon ?? visited[post.site_ID]?.icon
     }
 
     func icon(forSite id: Int) -> String? { sites[id]?.icon ?? extraIcons[id] ?? visited[id]?.icon }

@@ -15,6 +15,7 @@ struct KeyboardHelp: View {
             (["↑", "↓"], "Move through the list (or j, k)"),
             (["⌘↑"], "Back to the top"),
             (["⌘R"], "Refresh"),
+            (["⌘N"], "Follow a site (when Subscriptions is Quick Follow)"),
             (["esc"], "Back out: a site’s feed, the reader, the panel"),
         ]),
         ("Reading", [

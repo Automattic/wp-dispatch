@@ -31,7 +31,7 @@ struct DetailPane: View {
                 }
                 IconButton("safari", help: "Open in browser (o)") { c.openSelectedInBrowser() }
                     .driftTag("detail.open")
-                    .disabled(c.selectedNote == nil && c.selectedPost == nil)
+                    .disabled(c.selectedNote == nil && c.selectedPost == nil && c.sitePage == nil)
                 Spacer()
                 // Prev/next sit on the right, next to the list they step through.
                 if let p = c.position {
@@ -59,6 +59,8 @@ struct DetailPane: View {
                     WebContent(id: "n\(note.id)", baseURL: note.url) { await c.store.page(for: note) }
                 } else if c.section == .reader, let post = c.selectedPost {
                     WebContent(id: post.id, baseURL: post.URL) { await reader.page(for: post) }
+                } else if c.section == .reader, let site = c.sitePage {
+                    SitePage(candidate: site).id(site.id)
                 } else {
                     ReaderPlaceholder(reader: c.section == .reader)
                 }

@@ -1,0 +1,232 @@
+import XCTest
+@testable import DispatchApp
+
+// Shapes as WordPress.com answered them (Dec 2026), trimmed to the fields Browse reads.
+private let picksJSON = """
+{"date_range":{},"number":4,"posts":[
+ {"site_ID":3383300,"feed_ID":41883,"site_name":"Ephemeral New York","site_URL":"https://ephemeralnewyork.wordpress.com",
+  "feed_URL":"http://ephemeralnewyork.wordpress.com","title":"A lost &#8220;dime museum&#8221;","site_is_private":false,
+  "site_icon":{"img":"https://ephemeralnewyork.wordpress.com/icon.png?w=96"},
+  "meta":{"data":{"site":{"description":"Chronicling an evocative, forgotten New York","subscribers_count":24310,
+   "icon":{"img":"https://ephemeralnewyork.wordpress.com/icon.png?w=96&amp;h=96"},"is_private":false}}}},
+ {"site_ID":"3383300","feed_ID":"41883","site_name":"Ephemeral New York","site_URL":"https://ephemeralnewyork.wordpress.com",
+  "title":"A second pick from the same site"},
+ {"site_ID":19988130,"feed_ID":610222,"site_name":"bluejayblog","site_URL":"https://bluejayblog.wordpress.com",
+  "title":"Winter light","site_icon":false,"meta":{"data":{"site":{"description":"  ","subscribers_count":3073,"icon":[]}}}},
+ {"site_ID":1,"feed_ID":2,"site_name":"Hidden","site_URL":"https://hidden.example","site_is_private":true}
+]}
+"""
+
+private let recommendedJSON = """
+{"sites":[
+ {"blog_id":"15107025","ID":"15107025","feed_id":"12093442","name":"Filosofa&#039;s Word","description":"Cogito Ergo Sum",
+  "URL":"http://jilldennison.com","feed_url":"http://jilldennison.com","subscribers_count":5341,
+  "icon":{"img":"https://secure.gravatar.com/blavatar/47a1?s=96"},"is_following":false},
+ {"blog_id":"50614718","feed_id":"120753528","name":"conradbrunstrom","description":"Things I never thunk before.",
+  "URL":"https://conradbrunstrom.wordpress.com","subscribers_count":1239,"is_following":false},
+ {"blog_id":"227043043","feed_id":"155221334","name":"Jeffrey Zeldman Presents","URL":"https://zeldman.com","is_following":true}
+],"algorithm":"read:recommendations:sites/es/likes/1"}
+"""
+
+private let topicJSON = """
+{"success":true,"tags":["photography"],"cards":[
+ {"type":"interests_you_may_like","data":[{"slug":"writing","title":"Writing","score":1330}]},
+ {"type":"post","data":{"ID":45104,"site_ID":165024374}},
+ {"type":"recommended_blogs","data":[
+  {"description":"Because There's Style...And Then There's JerseyStyle","feed_ID":100695,"feed_URL":"http://jerseystylephotography.wordpress.com",
+   "icon":{"img":"https://jerseystylephotography.wordpress.com/icon.jpg?w=96"},"ID":5480992,"is_private":false,
+   "name":"JerseyStyle Photography","subscribers_count":1269,"URL":"http://jerseystylephotography.wordpress.com"},
+  {"description":"The Vintage Lens","feed_ID":89080746,"feed_URL":"http://tjeffers.com/feed","icon":null,"ID":153209305,
+   "name":"Tim Jeffers Photography","subscribers_count":327,"URL":"https://tjeffers.com"},
+  {"description":"","feed_ID":1,"ID":2,"name":"Private","URL":"https://private.example","is_private":true}
+ ]}
+]}
+"""
+
+private let followingZeldman = """
+{"subscriptions":[{"ID":"501","blog_ID":"227043043","feed_ID":"155221334","URL":"https://zeldman.com","name":"Jeffrey Zeldman Presents"},
+ {"ID":"502","blog_ID":"5480992","feed_ID":"100695","URL":"http://jerseystylephotography.wordpress.com","name":"JerseyStyle Photography"}],
+ "total_subscriptions":2}
+"""
+
+@MainActor
+final class BrowseTests: XCTestCase {
+    func testEditorsPicksAreOneRowPerSiteWithItsOwnDescriptionAndIcon() {
+        let picks = BrowseStore.picks(from: Data(picksJSON.utf8))!
+        XCTAssertEqual(picks.map(\.name), ["Ephemeral New York", "bluejayblog"]) // the repeat and the private site are dropped
+        let eny = picks[0]
+        XCTAssertEqual(eny.blogID, 3383300)
+        XCTAssertEqual(eny.feedID, 41883)
+        XCTAssertEqual(eny.about, "Chronicling an evocative, forgotten New York")
+        XCTAssertEqual(eny.followers, 24310)
+        XCTAssertEqual(eny.icon, "https://ephemeralnewyork.wordpress.com/icon.png?w=96&h=96")
+        XCTAssertEqual(eny.followURL, "https://ephemeralnewyork.wordpress.com") // a WordPress.com site follows by its address
+        // No description of its own: the post the editors picked. No icon: nil, so the row looks for one.
+        XCTAssertEqual(picks[1].about, "Picked: “Winter light”")
+        XCTAssertNil(picks[1].icon)
+    }
+
+    func testRecommendationsSkipWhatTheReaderSaysYouFollow() {
+        let recs = BrowseStore.recommended(from: Data(recommendedJSON.utf8))!
+        XCTAssertEqual(recs.map(\.name), ["Filosofa's Word", "conradbrunstrom"])
+        XCTAssertEqual(recs[0].blogID, 15107025)
+        XCTAssertEqual(recs[0].about, "Cogito Ergo Sum")
+        XCTAssertEqual(recs[0].icon, "https://secure.gravatar.com/blavatar/47a1?s=96")
+        XCTAssertNil(recs[1].icon)
+        XCTAssertNil(BrowseStore.recommended(from: Data("{\"error\":\"nope\"}".utf8)), "no list is a failure, not none")
+    }
+
+    func testATopicsSitesComeFromItsRecommendedBlogsCard() {
+        let sites = BrowseStore.topicSites(from: Data(topicJSON.utf8))!
+        XCTAssertEqual(sites.map(\.name), ["JerseyStyle Photography", "Tim Jeffers Photography"])
+        XCTAssertEqual(sites[1].blogID, 153209305)
+        XCTAssertEqual(sites[1].feedID, 89080746)
+        XCTAssertEqual(sites[1].host, "tjeffers.com")
+        XCTAssertNil(sites[1].icon)
+    }
+
+    func testTopicsAreYourTagsThenPopularOnesTwelveAtMost() {
+        let mine = Data(#"{"tags":[{"slug":"digital-painting","title":"Digital Painting","display_name":"digital-painting"},{"slug":"drawing","title":"Drawing"}]}"#.utf8)
+        let popular = Data(#"{"success":true,"interests":[{"title":"Drawing","slug":"drawing"},{"title":"Food","slug":"food"},{"title":"Art","slug":"art"},{"title":"Books","slug":"books"},{"title":"Travel","slug":"travel"},{"title":"Photography","slug":"photography"},{"title":"Family","slug":"family"},{"title":"Writing","slug":"writing"},{"title":"Movies","slug":"movies"},{"title":"Politics","slug":"politics"},{"title":"Blogging","slug":"blogging"},{"title":"Fashion","slug":"fashion"},{"title":"Technology","slug":"technology"}]}"#.utf8)
+        let topics = BrowseStore.topics(mine: mine, popular: popular)
+        XCTAssertEqual(topics.count, 12)
+        XCTAssertEqual(topics.prefix(4).map(\.title), ["Digital Painting", "Drawing", "Food", "Art"])
+        XCTAssertEqual(BrowseStore.topics(mine: nil, popular: popular).first?.slug, "drawing")
+    }
+
+    func testLoadAsksTheReadersOwnListsAndHidesSitesYouFollow() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/tags/photography/cards"] = topicJSON
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[{"title":"Photography","slug":"photography"}]}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+
+        let paths = Set(api.calls.map { "\($0.version) \($0.path.split(separator: "?").first!)" })
+        XCTAssertTrue(paths.isSuperset(of: ["v1.2 freshly-pressed", "v1.2 read/recommendations/sites", "v1.2 read/tags",
+                                            "wpcom/v2 read/interests", "wpcom/v2 read/tags/photography/cards"]))
+        XCTAssertTrue(api.calls.allSatisfy { $0.method == "GET" }, "browsing never changes anything")
+        XCTAssertEqual(browse.picks?.map(\.name), ["Ephemeral New York", "bluejayblog"])
+        XCTAssertEqual(browse.recommended?.map(\.name), ["Filosofa's Word", "conradbrunstrom"])
+        XCTAssertTrue(api.calls.contains { $0.path.hasPrefix("read/recommendations/sites?number=10&") }, "WordPress.com allows 10 at a time")
+        XCTAssertEqual(browse.topic?.slug, "photography")
+        // JerseyStyle is already followed (by blog ID), so the topic only offers Tim Jeffers.
+        XCTAssertEqual(browse.topicSites["photography"]?.map(\.name), ["Tim Jeffers Photography"])
+        XCTAssertTrue(browse.failed.isEmpty)
+    }
+
+    func testASectionThatFailsSaysSoAndTheOthersStillShow() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.failing = ["read/recommendations/sites"]
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[]}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        XCTAssertEqual(browse.failed, [.recommended])
+        XCTAssertEqual(browse.picks?.count, 2)
+        XCTAssertEqual(browse.recommended, [])
+    }
+
+    func testFollowingFromBrowseKeepsTheRowAndOffersUndo() async throws {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/following/mine/new"] = #"{"subscribed":true}"#
+        api.answers["read/following/mine/delete"] = #"{"subscribed":false}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        let site = try XCTUnwrap(browse.recommended?.first)
+
+        try await subs.follow(site)
+        XCTAssertEqual(api.calls.last { $0.method == "POST" }?.body["url"] as? String, "http://jilldennison.com")
+        XCTAssertNotNil(subs.subscription(for: site), "the row turns to Following")
+        XCTAssertEqual(browse.recommended?.first?.id, site.id, "and stays in the list until Browse reloads")
+        let banner = try XCTUnwrap(subs.banner)
+        XCTAssertTrue(banner.message.hasPrefix("Following Filosofa's Word"))
+
+        await subs.undo(banner)
+        XCTAssertEqual(api.calls.last { $0.method == "POST" }?.path, "read/following/mine/delete")
+        XCTAssertNil(subs.subscription(for: site))
+    }
+
+    func testSitesWithTheirOwnIconComeFirstOtherwiseInWordPressComsOrder() {
+        func site(_ name: String, _ icon: String?) -> SiteCandidate {
+            SiteCandidate(blogID: name.count, name: name, siteURL: "https://\(name).blog", followURL: "https://\(name).blog", icon: icon)
+        }
+        let list = [site("a", nil), site("bb", "https://bb.blog/icon.png"), site("ccc", "https://i0.wp.com/s0.wp.com/i/webclip.png?ssl=1"),
+                    site("dddd", "https://dddd.blog/icon.png")]
+        XCTAssertEqual(BrowseStore.iconsFirst(list).map(\.name), ["bb", "dddd", "a", "ccc"]) // WordPress.com's W isn't theirs
+    }
+
+    func testATagsDashesAreSentAsTheyAre() async {
+        let api = FakeAPI()
+        api.answers["read/tags/digital-painting/cards"] = topicJSON
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        let sites = await browse.fetchTopic("digital-painting")
+        XCTAssertEqual(api.calls.first?.path, "read/tags/digital-painting/cards?tag_recs_per_card=10&site_recs_per_card=10")
+        XCTAssertEqual(sites?.count, 2)
+    }
+
+    func testADescriptionThatRepeatsTheNameIsLeftOut() {
+        let json = #"{"sites":[{"blog_id":"151350359","feed_id":"125032644","name":"HITMANSLADE","description":"Hitmanslade","URL":"https://hitmanslade.wordpress.com"}]}"#
+        XCTAssertNil(BrowseStore.recommended(from: Data(json.utf8))?.first?.about)
+    }
+
+    func testACancelledLoadChangesNothingAndTheNextOneLoads() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[]}"#
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        var task: Task<Void, Never>?
+        api.during["freshly-pressed"] = { task?.cancel() } // the palette's field gets a letter
+        task = Task { await browse.load(subs) }
+        await task?.value
+        XCTAssertNil(browse.picks)
+        XCTAssertTrue(browse.failed.isEmpty, "a cancelled load isn't a failure")
+
+        await browse.load(subs) // the field is cleared: Browse shows again
+        XCTAssertEqual(browse.picks?.count, 2)
+        XCTAssertEqual(browse.recommended?.count, 2)
+    }
+
+    func testWithoutYourListItOffersNothingToFollow() async {
+        let api = FakeAPI()
+        api.failing = ["read/following/mine"]
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        XCTAssertEqual(browse.picks, [])
+        XCTAssertEqual(browse.failed, [.picks, .recommended, .topics])
+        XCTAssertFalse(api.calls.contains { $0.path.hasPrefix("freshly-pressed") })
+
+        api.failing = []
+        await browse.load(subs, force: true) // Try Again
+        XCTAssertEqual(browse.picks?.count, 2)
+    }
+
+    func testSignOutDropsTheLastAccountsLists() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        api.during["freshly-pressed"] = { browse.reset() }
+        await browse.load(subs)
+        XCTAssertNil(browse.picks, "an answer for the account that signed out isn't shown")
+    }
+}

@@ -346,7 +346,7 @@ enum DemoRender {
                 RootView()
                     // Offscreen there's nothing behind the panel's blur, so stand in for it.
                     .background(Demo.renderAppearance == .darkAqua ? Color(nsColor: .windowBackgroundColor) : .white)
-                    .environmentObject(c.store).environmentObject(c.reader).environmentObject(c)))
+                    .environmentObject(c.store).environmentObject(c.reader).environmentObject(c.subs).environmentObject(c.browse).environmentObject(c)))
             host.sizingOptions = []
             host.appearance = NSAppearance(named: Demo.renderAppearance)
             host.frame = NSRect(x: 0, y: 0, width: width, height: height)
