@@ -61,7 +61,8 @@ if $WRITES; then
   liked0=$(print -r -- $before | num 'c.events.filter(e=>e.event==="post_liked").reduce((a,e)=>a+e.today,0)')
   upd0=$(print -r -- $before | num 'c.downloads.update.today')
   # One Sparkle update download.
-  curl -sS -o /dev/null -A 'Dispatch/0.0.1 Sparkle/2.10.0' "$URL/update/0.7.0.zip"
+  got=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -A 'Dispatch/0.0.1 Sparkle/2.10.0' "$URL/update/0.7.0.zip")
+  [[ $got == "302 https://dispatchapp.space.fast/releases/Dispatch-0.7.0.zip" ]] && ok "a Sparkle GET redirects to the zip" || bad "Sparkle GET: $got"
   # Two batches at once: both must count (atomic upserts on MySQL).
   ID=$(openssl rand -hex 32)
   body() { print -r -- "{\"install\":\"$ID\",\"app\":\"0.0.1\",\"os\":15,\"events\":[{\"name\":\"post_liked\",\"n\":$1}]}" }
