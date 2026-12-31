@@ -12,6 +12,11 @@ enum Demo {
     static let dataURL = ProcessInfo.processInfo.environment["DISPATCH_DEMO"].map { URL(fileURLWithPath: $0) }
     static let renderURL = ProcessInfo.processInfo.environment["DISPATCH_RENDER"].map { URL(fileURLWithPath: $0) }
     static var isOn: Bool { dataURL != nil }
+    /// `DISPATCH_NOW=<unix seconds>` is the time the scenes are staged at. The drift check gives the
+    /// app and the website the same one, so a time label (Later's "Today at 7:03 PM") can't differ
+    /// because the minute turned over between the two renders.
+    static let now: Date = ProcessInfo.processInfo.environment["DISPATCH_NOW"]
+        .flatMap(TimeInterval.init).map { Date(timeIntervalSince1970: $0) } ?? .now
     /// Rendering only ever runs on demo data: without it, staging scenes would sign out the real
     /// account and cancel real reminders. `AppDelegate` refuses `DISPATCH_RENDER` on its own.
     static var isRendering: Bool { renderURL != nil && isOn }
@@ -428,7 +433,7 @@ enum DemoRender {
         case "reply-open": if let n = notes.first(where: { $0.id == 4 }) { c.select(n) }
         case "later":
             // A notification for tomorrow morning and a post in three hours, as the site's scene has.
-            let when = Reminders.choices()
+            let when = Reminders.choices(from: Demo.now)
             if let n = notes.first(where: { $0.id == 2 }), let t = when.first(where: { $0.title == "Tomorrow Morning" }) {
                 Reminders.shared.remind(n, at: t.due)
             }
