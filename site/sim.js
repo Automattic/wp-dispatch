@@ -101,7 +101,7 @@
     const DOCK = ["finder", "chrome", "mail", "messages", "slack", "notes"];
     const DOCK_ON = ["finder", "chrome", "messages", "slack"];
 
-    const VERSION = "0.7.0"; // release.sh keeps this in step with the app
+    const VERSION = "0.7.1"; // release.sh keeps this in step with the app
     // The Rail's places, top to bottom, with their names and ⌘ shortcuts.
     const PLACES = [["notifications", "Notifications"], ["reader", "Reader"], ["browse", "Browse"], ["saved", "Saved"], ["later", "Later"]];
     const PLACE_TIPS = { notifications: "Notifications (⌘1)", reader: "Reader (⌘2)", browse: "Browse sites to follow (⌘3)", saved: "Saved posts (⌘4)", later: "Reminders (⌘5)" };
