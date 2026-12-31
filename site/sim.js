@@ -601,7 +601,10 @@
         </div>`).join("")}</div>
         <div class="sim-composer">
           ${st.replyTo ? `<div class="sim-replyto">↩ Replying to ${P[list.find((x) => x.id === st.replyTo).who][0]}</div>` : ""}
-          <div class="sim-field"><div${dt("comments.field")} class="sim-input ${st.typing ? "typing" : ""}">${st.draft ? esc(st.draft) : st.typing ? "" : st.replyTo ? "Write a reply…" : "Add a comment…"}</div>
+          <div class="sim-field">${TOUCH
+            // A touch screen has no keys to catch, so it gets a real field for the on-screen keyboard (see .sim-typebox).
+            ? `<label${dt("comments.field")} class="sim-input sim-typebox ${st.typing ? "typing" : ""}"><input class="sim-type" enterkeyhint="send" value="${esc(st.draft)}" placeholder="${st.replyTo ? "Write a reply…" : "Add a comment…"}" aria-label="Comment"></label>`
+            : `<div${dt("comments.field")} class="sim-input ${st.typing ? "typing" : ""}">${st.draft ? esc(st.draft) : st.typing ? "" : st.replyTo ? "Write a reply…" : "Add a comment…"}</div>`}
           <button class="sim-send ${st.draft ? "ready" : ""}" data-a="send" title="Send (⌘↩)">${I.send}</button></div>
         </div>`;
       list.forEach((cm) => delete cm.fresh);
@@ -615,8 +618,6 @@
       $(".sim-w").classList.toggle("on", st.open && !st.detached);
       panel.classList.toggle("window", !!st.detached);
       $(".sim-dock").classList.toggle("running", !!(st.detached || st.dock));
-      // A window always has room for the reader, except on a phone, where the reader takes the list's place.
-      panel.classList.toggle("wide", st.sel !== null || (!!st.detached && !sim.classList.contains("phone")));
       renderHead(); renderFilters(); renderRows(swapRows); renderDetail(); renderMenu(); renderSettings(); renderFeedback();
       if (cardFor && !sim.contains(cardFor)) hideCard();
       fit();
@@ -726,6 +727,7 @@
         st.replyTo = v ? Number(v) : null; st.typing = true;
         if (!st.commentsOpen) st.commentsOpen = true;
         st.scrollTo = "end"; renderComments(true);
+        if (TOUCH && tapped) $(".sim-type")?.focus(); // inside the tap, so the keyboard comes up
       },
       type(text) { st.typing = true; st.draft = text; st.scrollTo = "end"; renderComments(); },
       send() {
@@ -816,18 +818,34 @@
     };
 
     // Clicks: real ones pause the tour; the tour's own are synthetic (isTrusted false).
+    let tapped = false; // the action running now came from a real click or tap
     sim.addEventListener("click", (e) => {
       const el = e.target.closest("[data-a]");
       if (e.isTrusted) stopTour();
+      // A finger can't rest on a face, so on a touch screen a tap opens its card instead, and the next tap closes it.
+      if (TOUCH && e.isTrusted) {
+        const face = e.target.closest("[data-card]");
+        if (face && !card.contains(face)) { showCard(face); return; }
+        if (cardFor && !card.contains(e.target)) { hideCard(); return; }
+      }
+      tapped = e.isTrusted;
       if (st.menu && !["menu", "menuItem", "menuToggle", "menuCount", "remindMenu", "remindAt", "remindCancel"].includes(el?.dataset.a)) { st.menu = false; renderHead(); renderMenu(); }
-      if (!el) return;
+      if (!el) { tapped = false; return; }
       A[el.dataset.a](el.dataset.v);
+      tapped = false;
+    });
+    // Typing in the touch comment field (see renderComments). It isn't re-rendered while typing, so the keyboard stays up.
+    sim.addEventListener("input", (e) => {
+      if (!e.target.matches(".sim-type")) return;
+      stopTour(); st.typing = true; st.draft = e.target.value;
+      e.target.closest(".sim-field").querySelector(".sim-send").classList.toggle("ready", !!st.draft);
     });
     sim.addEventListener("change", (e) => {
       if (e.target.dataset.change === "count") { st.count = e.target.value; renderHead(); }
     });
     sim.addEventListener("keydown", (e) => {
       hideCard();
+      if (e.target.matches?.(".sim-type")) { if (e.key === "Enter") { e.preventDefault(); A.send(); } return; }
       // Typing in the feedback form is typing, not shortcuts.
       if (e.target.closest?.("textarea, select")) { if (e.isTrusted) stopTour(); if (e.key === "Escape") A.closeFeedback(); return; }
       if (e.key === "," && e.metaKey) { e.preventDefault(); A.settings(); return; }
@@ -932,6 +950,8 @@
     function fit() {
       const width = root.clientWidth, phone = width < 560 && PHONE_PAGE.matches;
       sim.classList.toggle("phone", phone);
+      // A window always has room for the reader, except on a phone, where the reader takes the list's place.
+      panel.classList.toggle("wide", st.sel !== null || (!!st.detached && !phone));
       let scale, x = 0, y = 0, h;
       if (width >= 900) {
         scale = Math.min(1, width / 1000); h = 600 * scale;
@@ -1017,6 +1037,9 @@
     // Pretend cursor: glide to an element, ripple, then click it for real.
     let cx = 700, cy = 300;
     async function point(sel, t, { click = true, dx = 0, dy = 0 } = {}) {
+      // On a phone the reader covers the list, so close it before pointing at anything in the list or the Rail.
+      if (sim.classList.contains("phone") && !st.detached && st.sel !== null && typeof sel === "string"
+        && sim.querySelector(sel)?.closest(".sim-list")) await point('[data-a="close"]', t);
       const el = typeof sel === "string" ? sim.querySelector(sel) : sel;
       if (!el) return;
       const r = el.getBoundingClientRect(), base = sim.getBoundingClientRect();

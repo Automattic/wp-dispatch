@@ -522,3 +522,14 @@
 .sim.phone .sim-panel.window:not(.wide) .sim-detail { visibility: hidden; } /* its empty state would show past the window's edge */
 .sim.phone .sim-switcher { transform: translate(-50%, -50%) scale(.84); } /* ⌘-Tab, small enough to stay in shot */
 .sim.phone .sim-switcher.show { transform: translate(-50%, -50%) scale(.88); }
+/* The touch comment field: the pill stays the app's, and the real input inside it is set at 16px and scaled to the
+   app's 12px, so iOS doesn't zoom the page when it's tapped. */
+.sim-typebox { position: relative; display: block; }
+.sim-typebox.typing:after { content: none; }
+.sim-type {
+  position: absolute; top: 0; left: 0; width: 133.333%; height: 133.333%; box-sizing: border-box; transform: scale(.75); transform-origin: 0 0;
+  padding: 0 14.667px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 16.667px; color: var(--s-text);
+  -webkit-user-select: text; user-select: text;
+}
+.sim-type::placeholder { color: var(--s-faint); }
+.sim textarea { -webkit-user-select: text; user-select: text; }
