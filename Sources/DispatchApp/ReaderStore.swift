@@ -757,11 +757,12 @@ final class ReaderStore: ObservableObject {
         }
         let avatar = post.author?.avatar_URL.flatMap { $0.isEmpty ? nil : $0 } ?? icon(for: post)
         let html = ReaderPage.html(
-            eyebrow: nil, title: post.title ?? "",
+            // A feed WordPress.com has no ID for yet: its name, with no link to a site that can't open.
+            eyebrow: post.site_ID == 0 ? post.site_name?.plainText : nil, title: post.title ?? "",
             author: post.author?.name, avatar: avatar, date: post.date, url: post.URL,
             likers: [], content: content ?? "", terms: store.mentionTerms,
-            eyebrowHTML: ReaderPage.siteLink(post.site_ID, isFeed: post.isExternal,
-                                             label: post.site_name ?? siteName(post.site_ID)))
+            eyebrowHTML: post.site_ID == 0 ? nil : ReaderPage.siteLink(post.site_ID, isFeed: post.isExternal,
+                                                                      label: post.site_name ?? siteName(post.site_ID)))
         pages[post.id] = html
         return html
     }

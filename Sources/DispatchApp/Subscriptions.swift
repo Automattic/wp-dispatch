@@ -185,9 +185,10 @@ final class SubscriptionStore: ObservableObject {
     var byNewest: [Subscription] { subs.sorted { ($0.lastUpdated ?? .distantPast) > ($1.lastUpdated ?? .distantPast) } }
 
     func subscription(for c: SiteCandidate) -> Subscription? {
-        subs.first { s in
-            (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID)
-                || Self.sameAddress(s.url, c.followURL)
+        // IDs first: an address match must never win over another subscription's ID match.
+        subs.first { s in (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID) }
+        ?? subs.first { s in
+            Self.sameAddress(s.url, c.followURL)
                 // Found by its feed before WordPress.com had IDs for it; the list may keep the site's address.
                 || (c.blogID == nil && c.feedID == nil && !c.siteURL.isEmpty && Self.isMainFeed(c.followURL)
                     && Self.sameAddress(s.url, c.siteURL))
@@ -288,14 +289,18 @@ final class SubscriptionStore: ObservableObject {
         return "\(scheme)://\(host)/"
     }
 
-    /// The same address however it's written: "https://Site.blog/feed/" and "https://site.blog/feed" match.
+    /// The same address however it's written: "https://Site.blog/feed/" and "http://www.site.blog/feed" match.
+    /// Only the scheme and host are case-blind; the path and query are kept as written.
     nonisolated static func sameAddress(_ a: String, _ b: String) -> Bool {
         func key(_ s: String) -> String {
-            var t = s.trimmingCharacters(in: .whitespaces).lowercased()
+            var t = s.trimmingCharacters(in: .whitespaces)
             if let r = t.range(of: "://") { t = String(t[r.upperBound...]) }
-            if t.hasPrefix("www.") { t = String(t.dropFirst(4)) }
-            while t.hasSuffix("/") { t.removeLast() }
-            return t
+            let end = t.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? t.endIndex
+            var host = t[..<end].lowercased()
+            if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+            var rest = String(t[end...])
+            while rest.hasSuffix("/") { rest.removeLast() }
+            return host + rest
         }
         return key(a) == key(b)
     }
@@ -355,7 +360,8 @@ final class SubscriptionStore: ObservableObject {
 
     /// "https://site.blog/feed/": a WordPress site's main feed, which stands for the site itself.
     nonisolated static func isMainFeed(_ address: String) -> Bool {
-        guard let u = URL(string: address) else { return false }
+        // With a query it's some other feed ("/?feed=comments-rss2").
+        guard let u = URLComponents(string: address), u.query == nil else { return false }
         return ["", "/", "/feed", "/feed/"].contains(u.path.lowercased())
     }
 
@@ -396,8 +402,10 @@ final class SubscriptionStore: ObservableObject {
     /// Follows it, adds it to the list, and offers Undo.
     @discardableResult
     func follow(_ c: SiteCandidate) async throws -> Subscription {
-        let sub = try await follow(url: c.followURL, fallback: Subscription(blogID: c.blogID, feedID: c.feedID, name: c.name,
+        var sub = try await follow(url: c.followURL, fallback: Subscription(blogID: c.blogID, feedID: c.feedID, name: c.name,
                                                                             url: c.followURL, icon: c.icon))
+        // Followed by its feed address alone: the reload follow(url:) waited for has its IDs.
+        if sub.blogID == nil, sub.feedID == nil, let found = subscription(for: c) { sub = found }
         banner = Banner(message: "Following \(sub.name). New posts show up in Following.", undo: .unfollow(sub))
         return sub
     }
@@ -421,7 +429,8 @@ final class SubscriptionStore: ObservableObject {
         subs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         lookups = [:]
         onChange()
-        Task { await load() } // settings and IDs as WordPress.com stored them
+        // Settings and IDs as WordPress.com stored them. Without IDs there's no way to open it yet, so wait.
+        if sub.blogID == nil, sub.feedID == nil { _ = await load() } else { Task { await load() } }
         return sub
     }
 

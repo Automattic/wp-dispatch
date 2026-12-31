@@ -19,23 +19,26 @@ enum SiteFeed {
         var address = SubscriptionStore.normalize(source.address)
         if address.lowercased().hasPrefix("http://") { address = "https://" + address.dropFirst(7) }
         guard let url = URL(string: address), url.host != nil else { return [] }
-        guard let (data, isHTML) = await get(url) else { return [] }
-        if !isHTML, let items = parse(data, siteID: siteID, siteName: siteName, icon: icon), !items.isEmpty {
+        guard let (data, isHTML, final) = await get(url) else { return [] }
+        // A feed is the answer even when it's empty: an empty category feed isn't the site's main feed.
+        if !isHTML, let items = parse(data, siteID: siteID, siteName: siteName, icon: icon, base: final) {
             return Array(items.prefix(number))
         }
+        guard isHTML else { return [] }
         // A web page: its feed link, else WordPress's usual /feed/.
         var next: [URL] = []
-        if isHTML, let link = feedLink(in: data, base: url) { next.append(link) }
-        if let guess = URL(string: "/feed/", relativeTo: url)?.absoluteURL, !next.contains(guess), guess != url { next.append(guess) }
+        if let link = feedLink(in: data, base: final) { next.append(link) }
+        if let guess = URL(string: "/feed/", relativeTo: final)?.absoluteURL, !next.contains(guess), guess != final { next.append(guess) }
         for u in next {
-            if let (d, html) = await get(u), !html, let items = parse(d, siteID: siteID, siteName: siteName, icon: icon), !items.isEmpty {
+            if let (d, html, at) = await get(u), !html, let items = parse(d, siteID: siteID, siteName: siteName, icon: icon, base: at) {
                 return Array(items.prefix(number))
             }
         }
         return []
     }
 
-    private static func get(_ url: URL) async -> (Data, isHTML: Bool)? {
+    /// The body, whether it's a web page, and where it ended up after redirects (relative links resolve there).
+    private static func get(_ url: URL) async -> (Data, isHTML: Bool, url: URL)? {
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.8", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await URLSession.shared.data(for: req),
@@ -43,7 +46,7 @@ enum SiteFeed {
         let type = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         let head = String(decoding: data.prefix(512), as: UTF8.self).lowercased()
         let isHTML = type.contains("html") || head.contains("<!doctype html") || head.contains("<html")
-        return (data, isHTML)
+        return (data, isHTML, http.url ?? url)
     }
 
     /// `<link rel="alternate" type="application/rss+xml" href="…">` in a page's head.
@@ -66,7 +69,8 @@ enum SiteFeed {
     }
 
     /// RSS 2.0 or Atom to posts. Nil when it isn't a feed.
-    static func parse(_ data: Data, siteID: Int, siteName: String?, icon: String? = nil) -> [ReaderPost]? {
+    /// `base` is the feed's own address, which relative links (common in Atom) resolve against.
+    static func parse(_ data: Data, siteID: Int, siteName: String?, icon: String? = nil, base: URL? = nil) -> [ReaderPost]? {
         let p = Parser()
         let xml = XMLParser(data: data)
         xml.delegate = p
@@ -74,7 +78,8 @@ enum SiteFeed {
         guard xml.parse() || !p.items.isEmpty, p.isFeed else { return nil }
         let name = siteName ?? p.channelTitle
         return p.items.compactMap { item -> ReaderPost? in
-            guard let link = item["link"], !link.isEmpty else { return nil }
+            guard let raw = item["link"], !raw.isEmpty else { return nil }
+            let link = URL(string: raw, relativeTo: base)?.absoluteString ?? raw
             let content = item["content:encoded"] ?? item["content"] ?? item["description"] ?? item["summary"]
             let excerpt = item["description"] ?? item["summary"]
             let json: [String: Any?] = [

@@ -151,11 +151,66 @@ final class SubscriptionTests: XCTestCase {
 
         XCTAssertEqual(api.feedReads, ["https://thedeaddrop.blog/feed/"]) // its newest post, from the site
 
+        // WordPress.com makes the feed on follow; the list it gives back has its ID.
+        api.answers["read/following/mine?"] = """
+        {"subscriptions":[{"ID":"9","blog_ID":"0","feed_ID":"77","URL":"https://thedeaddrop.blog/feed/","name":"The Dead Drop","is_rss":true}],"total_subscriptions":1}
+        """
         let sub = try await subs.follow(found)
         let post = try XCTUnwrap(api.calls.first { $0.path == "read/following/mine/new" })
         XCTAssertEqual(post.body["url"] as? String, "https://thedeaddrop.blog/feed/")
         XCTAssertEqual(sub.url, "https://thedeaddrop.blog/feed/")
+        XCTAssertEqual(sub.feedID, 77) // follow waited for the reload, so it can be opened right away
+        XCTAssertEqual(sub.readerFeed, .site(77, isFeed: true))
+        XCTAssertEqual(api.calls.filter { $0.path.hasPrefix("read/following/mine?") }.count, 1) // one reload, not two
         XCTAssertNotNil(subs.subscription(for: found))
+    }
+
+    func testAddressesMatchOnHostCaseOnly() {
+        XCTAssertTrue(SubscriptionStore.sameAddress("https://Site.blog/feed/", "http://www.site.blog/feed"))
+        XCTAssertFalse(SubscriptionStore.sameAddress("https://site.blog/Feed/", "https://site.blog/feed/"))
+        XCTAssertFalse(SubscriptionStore.sameAddress("https://site.blog/?feed=Rss2", "https://site.blog/?feed=rss2"))
+        XCTAssertTrue(SubscriptionStore.isMainFeed("https://site.blog/feed/"))
+        XCTAssertFalse(SubscriptionStore.isMainFeed("https://site.blog/?feed=comments-rss2"))
+    }
+
+    // An address can't win over another subscription's ID.
+    func testAnIDMatchWinsOverAnAddressMatch() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = """
+        {"subscriptions":[{"ID":"1","blog_ID":"0","feed_ID":"5","URL":"https://a.blog/feed/","name":"A","is_rss":true},
+                          {"ID":"2","blog_ID":"0","feed_ID":"6","URL":"https://b.blog/feed/","name":"B","is_rss":true}],"total_subscriptions":2}
+        """
+        let subs = api.store()
+        await subs.load()
+        let c = SiteCandidate(feedID: 6, name: "B", siteURL: "https://a.blog/", followURL: "https://a.blog/feed/")
+        XCTAssertEqual(subs.subscription(for: c)?.feedID, 6)
+    }
+
+    // The site's comments feed by query isn't the site.
+    func testAQueryFeedIsNotTheFollowedSite() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = """
+        {"subscriptions":[{"ID":"9","blog_ID":"252459683","feed_ID":"184229031","URL":"https://site.blog/","name":"Site"}],"total_subscriptions":1}
+        """
+        let subs = api.store()
+        await subs.load()
+        let comments = SiteCandidate(name: "x", siteURL: "https://site.blog/", followURL: "https://site.blog/?feed=comments-rss2")
+        XCTAssertNil(subs.subscription(for: comments))
+        let main = SiteCandidate(name: "x", siteURL: "https://site.blog/", followURL: "https://site.blog/feed/")
+        XCTAssertNotNil(subs.subscription(for: main))
+    }
+
+    func testAnEmptyFeedIsAFeedAndRelativeAtomLinksResolve() throws {
+        let empty = #"<?xml version="1.0"?><rss version="2.0"><channel><title>News</title></channel></rss>"#
+        XCTAssertEqual(SiteFeed.parse(Data(empty.utf8), siteID: 1, siteName: nil)?.count, 0) // empty, not "no feed"
+
+        let atom = """
+        <feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+        <entry><id>r</id><title>Rel</title><link href="/2026/12/rel/"/></entry></feed>
+        """
+        let base = URL(string: "https://a.example/blog/feed.atom")!
+        let post = try XCTUnwrap(SiteFeed.parse(Data(atom.utf8), siteID: 1, siteName: nil, base: base)?.first)
+        XCTAssertEqual(post.URL, "https://a.example/2026/12/rel/")
     }
 
     func testAFollowedFeedMatchesItsAddressHoweverItsWritten() async {

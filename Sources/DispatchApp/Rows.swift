@@ -205,7 +205,9 @@ struct PostRow: View {
                 }
             }
             // Through the controller, so from Saved it opens in the Reader, with Back.
-            Button("Show Only \(site)") { c.openSite(post.site_ID, isFeed: post.isExternal, name: site) }
+            if post.site_ID != 0 { // a feed WordPress.com has no ID for yet has nothing to open
+                Button("Show Only \(site)") { c.openSite(post.site_ID, isFeed: post.isExternal, name: site) }
+            }
             Divider()
             Button("Open in Browser") {
                 if let s = post.URL, let url = URL(string: s) { openLink(url) }
