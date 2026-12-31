@@ -189,7 +189,8 @@ final class SubscriptionStore: ObservableObject {
             (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID)
                 || Self.sameAddress(s.url, c.followURL)
                 // Found by its feed before WordPress.com had IDs for it; the list may keep the site's address.
-                || (c.blogID == nil && c.feedID == nil && !c.siteURL.isEmpty && Self.sameAddress(s.url, c.siteURL))
+                || (c.blogID == nil && c.feedID == nil && !c.siteURL.isEmpty && Self.isMainFeed(c.followURL)
+                    && Self.sameAddress(s.url, c.siteURL))
         }
     }
 
@@ -338,18 +339,24 @@ final class SubscriptionStore: ObservableObject {
         }
         // WordPress.com has none: its API for the site is off, or it hasn't read the feed yet.
         let address = c.followURL.isEmpty ? c.siteURL : c.followURL
-        return await readFeed(address, c.blogID ?? c.feedID ?? 0, c.name == c.host ? nil : c.name, number)
+        return await readFeed(SiteFeed.Source(address: address, feedID: c.feedID ?? 0, name: c.name == c.host ? nil : c.name,
+                                              icon: icon(c.icon, host: c.host)), number)
     }
 
     /// A followed site's posts from its own feed, for the Reader's "Show only" when WordPress.com has none.
     func sitePosts(_ id: Int, isFeed: Bool) async -> [ReaderPost]? {
         guard let sub = subs.first(where: { isFeed ? $0.feedID == id : $0.blogID == id }) else { return nil }
-        return await readFeed(sub.url, id, sub.name == sub.host ? nil : sub.name, 20)
+        return await readFeed(SiteFeed.Source(address: sub.url, feedID: sub.feedID ?? 0, name: sub.name == sub.host ? nil : sub.name,
+                                              icon: icon(sub.icon, host: sub.host)), 20)
     }
 
     /// Reads a site's own feed. Swapped out in tests, which never touch the network.
-    var readFeed: (_ address: String, _ siteID: Int, _ name: String?, _ number: Int) async -> [ReaderPost] = {
-        await SiteFeed.posts(from: $0, siteID: $1, siteName: $2, number: $3)
+    var readFeed: (_ source: SiteFeed.Source, _ number: Int) async -> [ReaderPost] = { await SiteFeed.posts($0, number: $1) }
+
+    /// "https://site.blog/feed/": a WordPress site's main feed, which stands for the site itself.
+    nonisolated static func isMainFeed(_ address: String) -> Bool {
+        guard let u = URL(string: address) else { return false }
+        return ["", "/", "/feed", "/feed/"].contains(u.path.lowercased())
     }
 
     /// Sites on WordPress.com by name (WordPress.com's own search; it rarely finds other sites).

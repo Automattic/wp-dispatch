@@ -28,12 +28,13 @@ final class FakeAPI {
     // Strong: a follow reloads the list in the background, after the test may be done with `self`.
     func store() -> SubscriptionStore {
         let s = SubscriptionStore { try await self.send($0, $1, $2, $3) }
-        s.readFeed = { address, _, _, _ in self.feedReads.append(address); return self.feedPosts }
+        s.readFeed = { source, _ in self.feedReads.append(source.address); self.feedSources.append(source); return self.feedPosts }
         return s
     }
     /// What the site's own feed gives, when WordPress.com has no posts; and which addresses were read.
     var feedPosts: [ReaderPost] = []
     var feedReads: [String] = []
+    var feedSources: [SiteFeed.Source] = []
 }
 
 private let followingJSON = """
@@ -170,6 +171,22 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertNil(subs.subscription(for: other))
     }
 
+    // Following the site itself: its main feed counts as followed, another feed on it doesn't.
+    func testOnlyTheMainFeedMatchesAFollowedSitesAddress() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = """
+        {"subscriptions":[{"ID":"9","blog_ID":"252459683","feed_ID":"184229031","URL":"http://thedeaddrop.blog","name":"The Dead Drop"}],"total_subscriptions":1}
+        """
+        let subs = api.store()
+        await subs.load()
+        let main = SiteCandidate(name: "thedeaddrop.blog", siteURL: "https://thedeaddrop.blog/", followURL: "https://thedeaddrop.blog/feed/")
+        XCTAssertNotNil(subs.subscription(for: main))
+        for path in ["comments/feed/", "category/news/feed/"] {
+            let other = SiteCandidate(name: "x", siteURL: "https://thedeaddrop.blog/", followURL: "https://thedeaddrop.blog/\(path)")
+            XCTAssertNil(subs.subscription(for: other), path)
+        }
+    }
+
     // WordPress.com lists it as a site, but "API calls to this blog have been disabled": read its own feed.
     func testASiteWordPressComCantReadGetsPostsFromItsFeed() async throws {
         let api = FakeAPI()
@@ -187,8 +204,11 @@ final class SubscriptionTests: XCTestCase {
         let latest = await subs.latest(sub.candidate, number: 3)
         XCTAssertEqual(latest.map(\.title), ["The Copy Said So", "Second"])
         XCTAssertEqual(api.feedReads, ["http://thedeaddrop.blog"])
+        XCTAssertEqual(api.feedSources.first?.feedID, 184229031) // its posts are the feed's, for Show Only
         let shown = await subs.sitePosts(252459683, isFeed: false)
         XCTAssertEqual(shown?.count, 2)
+        let viaFeed = await subs.sitePosts(184229031, isFeed: true) // Show Only from one of those posts
+        XCTAssertEqual(viaFeed?.count, 2)
         let notMine = await subs.sitePosts(1, isFeed: false)
         XCTAssertNil(notMine) // not one you follow
 
@@ -229,6 +249,24 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(a.date, "2026-12-30T10:00:00Z")
 
         XCTAssertNil(SiteFeed.parse(Data("<html><body>hi</body></html>".utf8), siteID: 1, siteName: nil))
+
+        // Atom content as XHTML keeps its markup.
+        let xhtml = """
+        <feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title>T</title><link href="https://a.example/t"/>
+        <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>One &amp; <a href="https://a.example">two</a></p><p>Three</p></div></content></entry></feed>
+        """
+        let x = try XCTUnwrap(SiteFeed.parse(Data(xhtml.utf8), siteID: 1, siteName: nil)?.first)
+        XCTAssertEqual(x.content, #"<div xmlns="http://www.w3.org/1999/xhtml"><p>One &amp; <a href="https://a.example">two</a></p><p>Three</p></div>"#)
+    }
+
+    // Kept in Later and reopened after a restart, it's still read-only.
+    func testAPostFromTheSitesFeedStaysReadOnlyWhenStored() throws {
+        let post = try XCTUnwrap(SiteFeed.parse(Data(deadDropRSS.utf8), siteID: 7, siteName: nil, icon: "https://i/x.png")?.first)
+        XCTAssertEqual(post.site_icon?.img, "https://i/x.png")
+        let again = try JSONDecoder().decode(ReaderPost.self, from: JSONEncoder().encode(post))
+        XCTAssertTrue(again.fromSiteFeed)
+        let old = try JSONDecoder().decode(ReaderPost.self, from: Data(#"{"ID":1,"site_ID":2}"#.utf8))
+        XCTAssertFalse(old.fromSiteFeed)
     }
 
     func testFindsAPagesFeedLink() {

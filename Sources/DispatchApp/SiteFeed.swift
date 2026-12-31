@@ -7,15 +7,20 @@ import Foundation
 // These posts are read-only: no likes, comments, saves or read state on WordPress.com.
 
 enum SiteFeed {
+    /// Where to read and what to call it. `feedID` is WordPress.com's feed ID (0 if it has none yet): the
+    /// posts are RSS posts of that feed, so Show Only and the site link open the feed, as for any RSS site.
+    struct Source: Equatable { var address: String; var feedID: Int; var name: String?; var icon: String? }
+
     /// Its newest posts, from a feed address or the site's own address (its feed is found from its page,
     /// or at /feed/). Empty when there's no feed there.
-    static func posts(from address: String, siteID: Int, siteName: String?, number: Int) async -> [ReaderPost] {
+    static func posts(_ source: Source, number: Int) async -> [ReaderPost] {
+        let (siteID, siteName, icon) = (source.feedID, source.name, source.icon)
         // WordPress.com keeps many addresses as http://, which macOS won't load in an app (App Transport Security).
-        var address = SubscriptionStore.normalize(address)
+        var address = SubscriptionStore.normalize(source.address)
         if address.lowercased().hasPrefix("http://") { address = "https://" + address.dropFirst(7) }
         guard let url = URL(string: address), url.host != nil else { return [] }
         guard let (data, isHTML) = await get(url) else { return [] }
-        if !isHTML, let items = parse(data, siteID: siteID, siteName: siteName), !items.isEmpty {
+        if !isHTML, let items = parse(data, siteID: siteID, siteName: siteName, icon: icon), !items.isEmpty {
             return Array(items.prefix(number))
         }
         // A web page: its feed link, else WordPress's usual /feed/.
@@ -23,7 +28,7 @@ enum SiteFeed {
         if isHTML, let link = feedLink(in: data, base: url) { next.append(link) }
         if let guess = URL(string: "/feed/", relativeTo: url)?.absoluteURL, !next.contains(guess), guess != url { next.append(guess) }
         for u in next {
-            if let (d, html) = await get(u), !html, let items = parse(d, siteID: siteID, siteName: siteName), !items.isEmpty {
+            if let (d, html) = await get(u), !html, let items = parse(d, siteID: siteID, siteName: siteName, icon: icon), !items.isEmpty {
                 return Array(items.prefix(number))
             }
         }
@@ -61,7 +66,7 @@ enum SiteFeed {
     }
 
     /// RSS 2.0 or Atom to posts. Nil when it isn't a feed.
-    static func parse(_ data: Data, siteID: Int, siteName: String?) -> [ReaderPost]? {
+    static func parse(_ data: Data, siteID: Int, siteName: String?, icon: String? = nil) -> [ReaderPost]? {
         let p = Parser()
         let xml = XMLParser(data: data)
         xml.delegate = p
@@ -82,6 +87,7 @@ enum SiteFeed {
                 "content": content,
                 "excerpt": excerpt,
                 "site_name": name,
+                "site_icon": icon.map { ["img": $0] },
                 "author": (item["dc:creator"] ?? item["author"]).map { ["name": $0] },
                 "is_external": true,
                 "word_count": content.map { $0.plainText.split(whereSeparator: \.isWhitespace).count },
@@ -122,9 +128,17 @@ enum SiteFeed {
         private var item: [String: String]?
         private var text = ""
         private var depthInItem = 0
+        /// Inside an Atom `type="xhtml"` content or summary: its child elements are the post's markup.
+        private var markupDepth = 0
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
                     attributes: [String: String] = [:]) {
+            if markupDepth > 0 {
+                let attrs = attributes.map { " \($0.key)=\"\(escape($0.value))\"" }.sorted().joined()
+                text += "<\(name)\(attrs)>"
+                markupDepth += 1
+                return
+            }
             if name == "rss" || name == "feed" || name == "rdf:RDF" { isFeed = true }
             if name == "item" || name == "entry" { item = [:]; depthInItem = 0 }
             else if item != nil {
@@ -132,14 +146,24 @@ enum SiteFeed {
                 // Atom: <link rel="alternate" href="…"/>
                 if name == "link", let href = attributes["href"], attributes["rel"] == nil || attributes["rel"] == "alternate",
                    item?["link"] == nil { item?["link"] = href }
+                if depthInItem == 1, name == "content" || name == "summary", attributes["type"] == "xhtml" { markupDepth = 1 }
             }
             text = ""
         }
 
-        func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+        private func escape(_ s: String) -> String {
+            s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            text += markupDepth > 1 ? escape(string) : string
+        }
         func parser(_ parser: XMLParser, foundCDATA block: Data) { text += String(decoding: block, as: UTF8.self) }
 
         func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            if markupDepth > 1 { text += "</\(name)>"; markupDepth -= 1; return }
+            markupDepth = 0
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if name == "item" || name == "entry" {
                 if let item { items.append(item) }

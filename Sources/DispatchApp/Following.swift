@@ -829,7 +829,12 @@ struct FollowPalette: View {
         busy = true
         Task {
             do {
-                let sub = try await subs.follow(cand)
+                var sub = try await subs.follow(cand)
+                // A feed found without IDs gets them from WordPress.com's list, which reloads after a follow.
+                if thenOpen, sub.readerFeed == nil, cand.readerFeed == nil {
+                    await subs.load()
+                    sub = subs.subscription(for: cand) ?? sub
+                }
                 query.followed = sub.id
                 if thenOpen { open(cand) }
             } catch { subs.error = "Couldn’t follow \(cand.name). " + friendly(error) }

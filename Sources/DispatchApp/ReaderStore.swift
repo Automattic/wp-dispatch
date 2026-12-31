@@ -40,12 +40,14 @@ struct ReaderPost: Codable, Identifiable, Hashable {
     let is_seen: Bool?
     let feed_ID: Int?
     /// Read straight from the site's own feed (`SiteFeed`), not WordPress.com: nothing to like, save or mark.
+    /// Kept when stored (Later), so a reopened post stays read-only.
     var fromSiteFeed = false
 
     var isExternal: Bool { is_external ?? false }
 
     private enum CodingKeys: String, CodingKey {
         case postID = "ID", site_ID, title, URL, date, excerpt, content, site_name, site_icon, author, word_count, is_external, metadata, like_count, i_like, comment_count, feed_item_ID, views, is_seen, feed_ID
+        case fromSiteFeed = "dispatch_from_site_feed"
     }
     private enum FeedKeys: String, CodingKey { case discussion }
     private struct Discussion: Decodable { let comment_count: Int? }
@@ -76,6 +78,7 @@ struct ReaderPost: Codable, Identifiable, Hashable {
         feed_item_ID = int(.feed_item_ID)
         is_seen = (try? c.decode(Bool.self, forKey: .is_seen)) ?? int(.is_seen).map { $0 != 0 }
         feed_ID = int(.feed_ID)
+        fromSiteFeed = (try? c.decode(Bool.self, forKey: .fromSiteFeed)) ?? false
         views = (try? c.decode(String.self, forKey: .views)) ?? int(.views).map { $0.formatted(.number.notation(.compactName)) }
     }
 
