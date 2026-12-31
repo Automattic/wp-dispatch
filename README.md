@@ -8,7 +8,7 @@ A macOS menu bar app for skimming WordPress.com. Your notifications and the Read
 
 - **Notifications.** Choose All or Unread. Opening a note marks it read.
 - **Places.** Notifications, Reader, Browse, Saved and Later down the left (`⌘1`–`⌘5`), with Settings behind the gear.
-- **Reader.** Blogs and Automattic (your P2s). Saved, your WordPress.com saved posts, is a place of its own. `←`/`→` walk every list. Click a site name to read that site's feed.
+- **Reader.** Blogs, and Automattic (your P2s) for Automatticians. Saved, your WordPress.com saved posts, is a place of its own. `←`/`→` walk every list. Click a site name to read that site's feed.
 - **Browse.** Editor's picks, Recommended for you and By topic, to read before you follow.
 - **Likes.** Like posts with the star or `l`, which are real WordPress.com likes (and get a little celebration). X-posts like the original post.
 - **X-posts.** Shown as compact rows (origin → destination) that open the original post, with a fallback when you can't access the origin P2.

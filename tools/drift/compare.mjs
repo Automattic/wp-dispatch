@@ -12,7 +12,10 @@ const textSlack = (w) => Math.max(3, w * 0.06);
 const read = (side, scene) => JSON.parse(fs.readFileSync(path.join(dir, side, `${scene}.json`), "utf8"));
 let total = 0;
 const sections = scenes.map((scene) => {
-  const app = read("app", scene).frames, site = read("site", scene).frames;
+  const appDoc = read("app", scene), site = read("site", scene).frames;
+  // Parts scrolled out past the panel's edges (the end of a long comment strip) aren't on screen in either one.
+  // measure.mjs leaves them out on the site's side; leave them out on the app's too.
+  const app = Object.fromEntries(Object.entries(appDoc.frames).filter(([, f]) => f[0] + f[2] > 1 && f[0] < appDoc.width - 1));
   const rows = [];
   for (const key of [...new Set([...Object.keys(app), ...Object.keys(site)])].sort(natural)) {
     const a = app[key], s = site[key];
