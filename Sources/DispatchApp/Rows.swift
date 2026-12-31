@@ -195,7 +195,9 @@ struct PostRow: View {
         }
         .contextMenu {
             Button(reader.isSeen(post) ? "Mark as Unread" : "Mark as Read") { reader.setSeen(post, !reader.isSeen(post)) }
-            Button(reader.isSaved(post) ? "Remove from Saved" : "Save Post") { reader.toggleSave(post) }
+            if !post.fromSiteFeed {
+                Button(reader.isSaved(post) ? "Remove from Saved" : "Save Post") { reader.toggleSave(post) }
+            }
             RemindItems(id: Reminder.id(post: post)) { Reminders.shared.remind(post, at: $0) }
             if reader.canLike(post) {
                 Button(reader.likeState(post)?.liked == true ? "Unlike Post" : "Like Post") {

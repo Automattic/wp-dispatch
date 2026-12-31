@@ -31,10 +31,12 @@ struct DetailPane: View {
                             .id(post.id) // a new post's like state shouldn't play the like animation
                             .task(id: post.id) { await reader.loadLikeState(for: post) }
                     }
-                    IconButton(reader.isSaved(post) ? "bookmark.fill" : "bookmark",
-                               help: reader.isSaved(post) ? "Remove from Saved (s)" : "Save post (s)",
-                               tint: reader.isSaved(post) ? .accentColor : nil) { reader.toggleSave(post) }
-                        .driftTag("detail.save")
+                    if !post.fromSiteFeed { // read from the site itself: WordPress.com can't save it
+                        IconButton(reader.isSaved(post) ? "bookmark.fill" : "bookmark",
+                                   help: reader.isSaved(post) ? "Remove from Saved (s)" : "Save post (s)",
+                                   tint: reader.isSaved(post) ? .accentColor : nil) { reader.toggleSave(post) }
+                            .driftTag("detail.save")
+                    }
                 }
                 if c.showsPostDetail, let post = c.selectedPost {
                     RemindMenu(id: Reminder.id(post: post)) { Reminders.shared.remind(post, at: $0) }

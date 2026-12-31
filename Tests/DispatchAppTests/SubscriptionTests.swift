@@ -26,7 +26,14 @@ final class FakeAPI {
     }
 
     // Strong: a follow reloads the list in the background, after the test may be done with `self`.
-    func store() -> SubscriptionStore { SubscriptionStore { try await self.send($0, $1, $2, $3) } }
+    func store() -> SubscriptionStore {
+        let s = SubscriptionStore { try await self.send($0, $1, $2, $3) }
+        s.readFeed = { address, _, _, _ in self.feedReads.append(address); return self.feedPosts }
+        return s
+    }
+    /// What the site's own feed gives, when WordPress.com has no posts; and which addresses were read.
+    var feedPosts: [ReaderPost] = []
+    var feedReads: [String] = []
 }
 
 private let followingJSON = """
@@ -39,6 +46,19 @@ private let followingJSON = """
   "site_icon":[],"is_rss":true,"last_updated":"2026-12-21T23:48:28+00:00"},
  {"ID":"503","blog_ID":"9876","feed_ID":"111","URL":"https://design.wordpress.com","name":"+design","is_wpforteams_site":true}
 ],"total_subscriptions":3,"page":1,"number":200}
+"""
+
+private let deadDropRSS = """
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel><title>The Dead Drop</title><link>https://thedeaddrop.blog</link>
+<item><title>The Copy Said So</title><link>https://thedeaddrop.blog/2026/12/31/the-copy-said-so/</link>
+<dc:creator><![CDATA[Bond]]></dc:creator><pubDate>Thu, 31 Dec 2026 13:00:00 +0000</pubDate>
+<guid isPermaLink="false">https://thedeaddrop.blog/?p=12</guid>
+<description><![CDATA[Short version.]]></description>
+<content:encoded><![CDATA[<p>Full <b>post</b>.</p>]]></content:encoded></item>
+<item><title>Second</title><link>https://thedeaddrop.blog/2026/12/30/second/</link><pubDate>Wed, 30 Dec 2026 13:00:00 +0000</pubDate></item>
+</channel></rss>
 """
 
 @MainActor
@@ -109,6 +129,115 @@ final class SubscriptionTests: XCTestCase {
         api.answers["read/feed?url="] = #"{"error":"no_such_feed","message":"No such feed"}"#
         let found = await api.store().lookup("x.com/gruber")
         XCTAssertNil(found)
+    }
+
+    // thedeaddrop.blog: a real feed WordPress.com hasn't read yet answers with its address and an empty ID.
+    func testAFeedWithNoIDYetCanStillBeFollowed() async throws {
+        let api = FakeAPI()
+        api.answers["read/feed?url="] = #"{"feeds":[{"subscribe_URL":"https://thedeaddrop.blog/feed/","feed_ID":"","meta":{"links":{}}}]}"#
+        api.answers["read/following/mine/new"] = #"{"subscribed":true}"#
+        let subs = api.store()
+
+        let looked = await subs.lookup("https://thedeaddrop.blog")
+        let found = try XCTUnwrap(looked)
+        XCTAssertNil(found.feedID)
+        XCTAssertNil(found.blogID)
+        XCTAssertEqual(found.name, "thedeaddrop.blog")
+        XCTAssertEqual(found.siteURL, "https://thedeaddrop.blog/")
+        XCTAssertEqual(found.followURL, "https://thedeaddrop.blog/feed/")
+        XCTAssertTrue(found.latest.isEmpty)
+        XCTAssertFalse(api.calls.contains { $0.path.hasPrefix("read/feed/") }) // no ID to ask about
+
+        XCTAssertEqual(api.feedReads, ["https://thedeaddrop.blog/feed/"]) // its newest post, from the site
+
+        let sub = try await subs.follow(found)
+        let post = try XCTUnwrap(api.calls.first { $0.path == "read/following/mine/new" })
+        XCTAssertEqual(post.body["url"] as? String, "https://thedeaddrop.blog/feed/")
+        XCTAssertEqual(sub.url, "https://thedeaddrop.blog/feed/")
+        XCTAssertNotNil(subs.subscription(for: found))
+    }
+
+    func testAFollowedFeedMatchesItsAddressHoweverItsWritten() async {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = """
+        {"subscriptions":[{"ID":"9","blog_ID":"0","feed_ID":"42","URL":"https://thedeaddrop.blog/feed","name":"The Dead Drop","is_rss":true}],"total_subscriptions":1}
+        """
+        let subs = api.store()
+        await subs.load()
+        let typed = SiteCandidate(name: "thedeaddrop.blog", siteURL: "https://thedeaddrop.blog/", followURL: "https://TheDeadDrop.blog/feed/")
+        XCTAssertEqual(subs.subscription(for: typed)?.feedID, 42)
+        let other = SiteCandidate(name: "x", siteURL: "https://thedeaddrop.blog/", followURL: "https://thedeaddrop.blog/comments/feed/")
+        XCTAssertNil(subs.subscription(for: other))
+    }
+
+    // WordPress.com lists it as a site, but "API calls to this blog have been disabled": read its own feed.
+    func testASiteWordPressComCantReadGetsPostsFromItsFeed() async throws {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = """
+        {"subscriptions":[{"ID":"9","blog_ID":"252459683","feed_ID":"184229031","URL":"http://thedeaddrop.blog","name":"The Dead Drop"}],"total_subscriptions":1}
+        """
+        api.answers["read/sites/252459683/posts"] = #"{"error":"unauthorized","message":"API calls to this blog have been disabled."}"#
+        api.failing = ["read/sites/252459683/posts"]
+        let rss = try XCTUnwrap(SiteFeed.parse(Data(deadDropRSS.utf8), siteID: 252459683, siteName: "The Dead Drop"))
+        api.feedPosts = rss
+        let subs = api.store()
+        await subs.load()
+        let sub = try XCTUnwrap(subs.subs.first)
+
+        let latest = await subs.latest(sub.candidate, number: 3)
+        XCTAssertEqual(latest.map(\.title), ["The Copy Said So", "Second"])
+        XCTAssertEqual(api.feedReads, ["http://thedeaddrop.blog"])
+        let shown = await subs.sitePosts(252459683, isFeed: false)
+        XCTAssertEqual(shown?.count, 2)
+        let notMine = await subs.sitePosts(1, isFeed: false)
+        XCTAssertNil(notMine) // not one you follow
+
+        // A site WordPress.com reads fine never touches the site's feed.
+        api.answers["read/sites/5/posts"] = #"{"posts":[{"ID":1,"site_ID":5,"title":"Hi"}]}"#
+        api.feedReads = []
+        let fine = await subs.latest(SiteCandidate(blogID: 5, name: "x", siteURL: "https://x.com", followURL: "https://x.com"))
+        XCTAssertEqual(fine.map(\.title), ["Hi"])
+        XCTAssertTrue(api.feedReads.isEmpty)
+    }
+
+    func testReadsRSSAndAtom() throws {
+        let posts = try XCTUnwrap(SiteFeed.parse(Data(deadDropRSS.utf8), siteID: 7, siteName: nil))
+        XCTAssertEqual(posts.count, 2)
+        let first = posts[0]
+        XCTAssertEqual(first.title, "The Copy Said So")
+        XCTAssertEqual(first.URL, "https://thedeaddrop.blog/2026/12/31/the-copy-said-so/")
+        XCTAssertEqual(first.site_ID, 7)
+        XCTAssertEqual(first.site_name, "The Dead Drop")
+        XCTAssertEqual(first.author?.name, "Bond")
+        XCTAssertEqual(first.content, "<p>Full <b>post</b>.</p>")
+        XCTAssertEqual(first.date, "2026-12-31T13:00:00Z")
+        XCTAssertTrue(first.isExternal)
+        XCTAssertTrue(first.fromSiteFeed)
+        XCTAssertEqual(first.postID, SiteFeed.stableID("https://thedeaddrop.blog/?p=12")) // the same next time
+        XCTAssertNotEqual(posts[0].id, posts[1].id)
+
+        let atom = """
+        <?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Site</title>
+        <entry><id>tag:a,1</id><title>Hello</title><link rel="alternate" href="https://a.example/hello"/>
+        <updated>2026-12-30T10:00:00Z</updated><author><name>Ann</name></author><summary>Short</summary></entry></feed>
+        """
+        let a = try XCTUnwrap(SiteFeed.parse(Data(atom.utf8), siteID: 1, siteName: nil)?.first)
+        XCTAssertEqual(a.title, "Hello")
+        XCTAssertEqual(a.URL, "https://a.example/hello")
+        XCTAssertEqual(a.site_name, "Atom Site")
+        XCTAssertEqual(a.author?.name, "Ann")
+        XCTAssertEqual(a.date, "2026-12-30T10:00:00Z")
+
+        XCTAssertNil(SiteFeed.parse(Data("<html><body>hi</body></html>".utf8), siteID: 1, siteName: nil))
+    }
+
+    func testFindsAPagesFeedLink() {
+        let html = """
+        <html><head><link rel="alternate" type="application/rss+xml" title="Comments" href="/comments/feed/">
+        <link rel="alternate" type="application/rss+xml" title="The Dead Drop" href="https://thedeaddrop.blog/feed/"></head></html>
+        """
+        let u = SiteFeed.feedLink(in: Data(html.utf8), base: URL(string: "https://thedeaddrop.blog/")!)
+        XCTAssertEqual(u?.absoluteString, "https://thedeaddrop.blog/feed/")
     }
 
     func testAddressOrName() {

@@ -6,7 +6,8 @@ import Foundation
 // three ways to manage them (a Following list, a Sites tab, the ⌘N palette); ⋯ → Subscriptions picks one.
 //
 // - `GET rest/v1.2/read/following/mine`: what you follow, with each site's notify and email settings.
-// - `GET rest/v1.1/read/feed?url=`: an address to a feed. Works for any site, WordPress or not.
+// - `GET rest/v1.1/read/feed?url=`: an address to a feed. Works for any site, WordPress or not. A feed it
+//   hasn't read yet has an empty `feed_ID` but a `subscribe_URL`, which can still be followed.
 // - `GET rest/v1.1/read/feed?q=`: by name. Finds WordPress.com sites well and other sites badly
 //   (it doesn't find Daring Fireball), so the address is the main way in.
 // - `GET rest/v1.1/read/feed/{id}`: a feed's name, description, followers and whether you follow it.
@@ -186,7 +187,9 @@ final class SubscriptionStore: ObservableObject {
     func subscription(for c: SiteCandidate) -> Subscription? {
         subs.first { s in
             (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID)
-                || (s.url == c.followURL)
+                || Self.sameAddress(s.url, c.followURL)
+                // Found by its feed before WordPress.com had IDs for it; the list may keep the site's address.
+                || (c.blogID == nil && c.feedID == nil && !c.siteURL.isEmpty && Self.sameAddress(s.url, c.siteURL))
         }
     }
 
@@ -252,10 +255,23 @@ final class SubscriptionStore: ObservableObject {
         // Offline or cancelled isn't an answer: only remember "no feed" when WordPress.com said so.
         guard let data = try? await send("read/feed?url=\(query)", "v1.1", "GET", nil),
               !Task.isCancelled, account == self.account else { return nil }
-        guard let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first,
-              let feedID = first.feed_ID.flatMap(Int.init) else {
+        guard let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first else {
             lookups[url] = .some(nil)
             return nil
+        }
+        guard let feedID = first.feed_ID.flatMap(Int.init), feedID > 0 else {
+            // A real feed WordPress.com hasn't read yet (or a site whose own API is off, like a broken
+            // Jetpack connection): no feed ID, but a feed address. Its Reader follows that address, and
+            // WordPress.com makes the feed then. Addresses with no feed are `no_such_feed`, not this.
+            guard let feedURL = first.subscribe_URL, !feedURL.isEmpty else {
+                lookups[url] = .some(nil)
+                return nil
+            }
+            var c = SiteCandidate(name: Subscription.host(feedURL), siteURL: Self.siteRoot(feedURL) ?? url, followURL: feedURL)
+            c.latest = await latest(c)
+            if let name = c.latest.first?.site_name?.plainText, !name.isEmpty { c.name = name }
+            if account == self.account { lookups[url] = c }
+            return c
         }
         var c = await feed(feedID) ?? SiteCandidate(feedID: feedID, name: Subscription.host(url), siteURL: url,
                                                      followURL: first.subscribe_URL ?? url)
@@ -263,6 +279,24 @@ final class SubscriptionStore: ObservableObject {
         c.latest = await latest(c)
         if account == self.account { lookups[url] = c }
         return c
+    }
+
+    /// "https://thedeaddrop.blog/feed/" → "https://thedeaddrop.blog/".
+    nonisolated static func siteRoot(_ address: String) -> String? {
+        guard let u = URL(string: address), let scheme = u.scheme, let host = u.host else { return nil }
+        return "\(scheme)://\(host)/"
+    }
+
+    /// The same address however it's written: "https://Site.blog/feed/" and "https://site.blog/feed" match.
+    nonisolated static func sameAddress(_ a: String, _ b: String) -> Bool {
+        func key(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespaces).lowercased()
+            if let r = t.range(of: "://") { t = String(t[r.upperBound...]) }
+            if t.hasPrefix("www.") { t = String(t.dropFirst(4)) }
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        return key(a) == key(b)
     }
 
     /// A feed's card: name, address, description, followers, and its image when WordPress.com has one.
@@ -298,8 +332,24 @@ final class SubscriptionStore: ObservableObject {
         struct Response: Decodable { let posts: [ReaderPost] }
         let path = c.blogID.map { "read/sites/\($0)/posts?number=\(number)" }
             ?? c.feedID.map { "read/feed/\($0)/posts?number=\(number)" }
-        guard let path, let data = try? await send(path, "v1.2", "GET", nil) else { return [] }
-        return (try? JSONDecoder().decode(Response.self, from: data))?.posts ?? []
+        if let path, let data = try? await send(path, "v1.2", "GET", nil),
+           let posts = (try? JSONDecoder().decode(Response.self, from: data))?.posts, !posts.isEmpty {
+            return posts
+        }
+        // WordPress.com has none: its API for the site is off, or it hasn't read the feed yet.
+        let address = c.followURL.isEmpty ? c.siteURL : c.followURL
+        return await readFeed(address, c.blogID ?? c.feedID ?? 0, c.name == c.host ? nil : c.name, number)
+    }
+
+    /// A followed site's posts from its own feed, for the Reader's "Show only" when WordPress.com has none.
+    func sitePosts(_ id: Int, isFeed: Bool) async -> [ReaderPost]? {
+        guard let sub = subs.first(where: { isFeed ? $0.feedID == id : $0.blogID == id }) else { return nil }
+        return await readFeed(sub.url, id, sub.name == sub.host ? nil : sub.name, 20)
+    }
+
+    /// Reads a site's own feed. Swapped out in tests, which never touch the network.
+    var readFeed: (_ address: String, _ siteID: Int, _ name: String?, _ number: Int) async -> [ReaderPost] = {
+        await SiteFeed.posts(from: $0, siteID: $1, siteName: $2, number: $3)
     }
 
     /// Sites on WordPress.com by name (WordPress.com's own search; it rarely finds other sites).
