@@ -1,6 +1,6 @@
 import { allowed } from "../_events.js";
 import {
-  MAX_BODY, MAX_ENTRIES, MAX_N, NEW_INSTALLS_PER_DAY, PER_INSTALL_PER_DAY, VERSION,
+  MAX_BATCH_TOTAL, MAX_BODY, MAX_ENTRIES, MAX_N, NEW_INSTALLS_PER_DAY, PER_INSTALL_PER_DAY, VERSION,
   addTo, day, empty, ensureSchema, json, settings, sha256, tables,
 } from "../_lib.js";
 
@@ -20,8 +20,11 @@ export async function POST(request, { env = {} } = {}) {
   if (cfg.off) return empty(204);
   if (!cfg.salt) return json({ error: "Not set up." }, 503);
 
-  const text = await request.text();
-  if (text.length > MAX_BODY) return json({ error: "Too big." }, 413);
+  // Bytes, not characters: refuse a declared size over the limit before reading, then check what came.
+  if (Number(request.headers.get("content-length") || 0) > MAX_BODY) return json({ error: "Too big." }, 413);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > MAX_BODY) return json({ error: "Too big." }, 413);
+  const text = new TextDecoder().decode(bytes);
   let input;
   try {
     input = JSON.parse(text);
@@ -53,6 +56,7 @@ export async function POST(request, { env = {} } = {}) {
   }
   if (counts.size === 0) return json({ error: "Nothing on the list." }, 422);
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  if (total > MAX_BATCH_TOTAL) return json({ error: "Too many." }, 422);
 
   try {
     await ensureSchema(env);
@@ -61,8 +65,11 @@ export async function POST(request, { env = {} } = {}) {
     const today = day();
     const id = await sha256(`${cfg.salt}:${install}`);
 
+    // The caps are checked before the writes, not inside them (the live database has no conditional
+    // upsert across tables). Two batches racing can each pass, so an install can go over its cap by at
+    // most one batch (2,000), and the new-install budget by the number of batches in flight at once.
     const seen = await DB.prepare(`SELECT n FROM ${t.installs} WHERE day = ? AND install = ?`).bind(today, id).first();
-    if (seen && Number(seen.n) >= PER_INSTALL_PER_DAY) return empty(204);
+    if (Number(seen?.n || 0) + total > PER_INSTALL_PER_DAY) return empty(204);
     if (!seen) {
       const budget = await DB.prepare(`SELECT n FROM ${t.budget} WHERE day = ?`).bind(today).first();
       if (budget && Number(budget.n) >= NEW_INSTALLS_PER_DAY) return json({ error: "Try tomorrow." }, 429);

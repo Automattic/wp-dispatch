@@ -253,10 +253,11 @@ final class Alerts: NSObject, UNUserNotificationCenterDelegate {
                 return
             }
             if let note { c.store.markRead(note) }
+            let session = Telemetry.shared.session
             Task {
                 do {
                     _ = try await c.reader.postComment(text, site: site, post: post, replyingTo: target.comment ?? ids?.comment)
-                    Telemetry.shared.count(.commentSent, "banner")
+                    Telemetry.shared.count(.commentSent, "banner", session: session)
                 }
                 catch { replyFailed(noteID, account: account, text: text, why: friendly(error)) }
             }

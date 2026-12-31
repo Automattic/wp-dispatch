@@ -46,17 +46,13 @@ export async function counts(env, now = new Date()) {
      FROM ${t.installs} WHERE day >= ?`
   ).bind(today, d7, d30).first();
 
-  // Versions and macOS versions in use: each install's newest row in the last 7 days.
-  const recent = await rows(DB.prepare(
-    `SELECT install, day, app_version, os_major FROM ${t.installs} WHERE day >= ? ORDER BY day`
-  ).bind(d7));
-  const newest = new Map();
-  for (const r of recent) newest.set(r.install, r);
-  const tally = (key) => {
-    const m = new Map();
-    for (const r of newest.values()) m.set(String(r[key]), (m.get(String(r[key])) || 0) + 1);
-    return [...m].map(([value, n]) => ({ value, n })).sort((a, b) => b.n - a.n);
-  };
+  // Versions and macOS versions in use: each install's newest row in the last 7 days, added up in the
+  // database so the answer stays a few rows however many installs there are.
+  const tally = async (col) => (await rows(DB.prepare(
+    `SELECT i.${col} AS value, COUNT(*) AS n FROM ${t.installs} i
+     WHERE i.day >= ? AND i.day = (SELECT MAX(j.day) FROM ${t.installs} j WHERE j.install = i.install AND j.day >= ?)
+     GROUP BY i.${col} ORDER BY n DESC`
+  ).bind(d7, d7))).map((r) => ({ value: String(r.value), n: Number(r.n) || 0 }));
 
   const events = await rows(DB.prepare(
     `SELECT event, label,
@@ -82,8 +78,8 @@ export async function counts(env, now = new Date()) {
       today: num(active && active.today),
       last7: num(active && active.d7),
       last30: num(active && active.d30),
-      versions: tally("app_version"),
-      macOS: tally("os_major"),
+      versions: await tally("app_version"),
+      macOS: await tally("os_major"),
     },
     events: events.map((r) => ({ event: r.event, label: r.label || null, today: num(r.today), last7: num(r.d7), last30: num(r.d30) })),
   };

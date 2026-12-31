@@ -233,13 +233,14 @@ struct FeedbackForm: View {
             let shot = includeShot ? screenshot.flatMap { Feedback.jpeg($0) } : nil
             let report = Feedback.report(kind: kind, text: text, appVersion: Updates.shared.versionLabel,
                                          place: place, screenshot: shot, clientId: clientId)
+            let session = Telemetry.shared.session
             Task {
                 let result = await Feedback.send(report, token: token)
                 sending = false
                 switch result {
                 case .success(let s):
                     sent = s
-                    Telemetry.shared.count(.feedbackSent, report.kind)
+                    Telemetry.shared.count(.feedbackSent, report.kind, session: session)
                 case .failure(let f): error = f.errorDescription
                 }
             }

@@ -24,6 +24,8 @@ export function settings(env = {}) {
 export const MAX_BODY = 8 * 1024;
 export const MAX_ENTRIES = 50;
 export const MAX_N = 500;
+// All of a batch's counts together. The app sends every 10 minutes, so a real batch is far below this.
+export const MAX_BATCH_TOTAL = 2000;
 export const PER_INSTALL_PER_DAY = 5000;
 export const NEW_INSTALLS_PER_DAY = 20000;
 export const KEEP_DAYS = 90;

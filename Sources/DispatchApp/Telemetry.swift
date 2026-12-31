@@ -90,7 +90,8 @@ final class Telemetry {
 
     // MARK: State
 
-    /// Off in demo mode, staged runs and tests; `debug` prints batches instead of sending them.
+    /// Off in demo mode, staged runs and tests. `debug` only changes where a batch goes (the console,
+    /// not the network): it never turns counting on where it's off.
     let isAllowed: Bool
     let debug: Bool
     private let defaults: UserDefaults
@@ -101,13 +102,16 @@ final class Telemetry {
     private struct Key: Hashable { let event: Event; let label: String? }
     private var counts: [Key: Int] = [:]
     private var lastPanelShown: Date?
-    private var lastActiveDay: String?
+    /// Which sign-in an action started under. A like or comment that finishes after a sign-out isn't
+    /// counted under the next install ID.
+    private(set) var session = 0
     private var timer: Timer?
     /// Batches on their way: cancelled when sharing is turned off or the install ID changes.
     private var inFlight: [UUID: Task<Void, Never>] = [:]
 
     static let enabledKey = "shareUsageCounts"
     static let installKey = "usageInstallID"
+    static let activeDayKey = "usageActiveDay"
     static let maxPerEntry = 500
     static let maxEntries = 50
 
@@ -141,13 +145,14 @@ final class Telemetry {
         }
     }
 
-    private var isOn: Bool { (isAllowed || debug) && isEnabled }
+    private var isOn: Bool { isAllowed && isEnabled }
 
     // MARK: Counting
 
-    /// Adds one to an event. Anything not on the list is dropped.
-    func count(_ event: Event, _ label: String? = nil) {
-        guard isOn, event.allows(label) else { return }
+    /// Adds one to an event. Anything not on the list is dropped. `session`: the `session` the action
+    /// started under, for one that waited on WordPress.com; it isn't counted if a sign-out came between.
+    func count(_ event: Event, _ label: String? = nil, session started: Int? = nil) {
+        guard isOn, event.allows(label), started.map({ $0 == session }) ?? true else { return }
         if event == .panelShown {
             // At most once every 30 minutes: the panel comes and goes all day.
             if let last = lastPanelShown, now().timeIntervalSince(last) < 30 * 60 { return }
@@ -182,11 +187,28 @@ final class Telemetry {
         SHA256.hash(data: Data("dispatch-usage:\(id)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A finished sign-out (or an expired sign-in): this install's counts so far are dropped, anything
-    /// on its way is cancelled, and the next batch gets a new ID. Two accounts never share one.
+    /// An expired sign-in: this install's counts so far are dropped, anything on its way is cancelled,
+    /// and the next batch gets a new ID. Two accounts never share one.
     func newInstallID() {
         drop()
+        rotate()
+    }
+
+    /// A finished sign-out: what was waiting is dropped, `signed_out` goes alone under the old ID (and
+    /// turning sharing off still cancels it), then the next batch gets a new ID.
+    @discardableResult
+    func signedOut() -> Task<Void, Never>? {
+        drop()
+        count(.signedOut)
+        let task = flush()
+        rotate()
+        return task
+    }
+
+    private func rotate() {
         defaults.removeObject(forKey: Self.installKey)
+        defaults.removeObject(forKey: Self.activeDayKey)
+        session += 1
     }
 
     private func drop() {
@@ -199,7 +221,7 @@ final class Telemetry {
 
     /// At launch: counts the launch, then sends every 10 minutes.
     func start() {
-        guard isAllowed || debug else { return }
+        guard isAllowed else { return }
         count(.appOpened)
         markActive()
         timer?.invalidate()
@@ -216,11 +238,12 @@ final class Telemetry {
         return flush()
     }
 
-    /// Once a day while running, so a copy left open for weeks still shows as active.
+    /// Once a day per install while it runs, so a copy left open for weeks still shows as active.
+    /// Kept in UserDefaults, so relaunching doesn't count it again; a new install ID starts over.
     private func markActive() {
         let day = Self.day(now())
-        guard lastActiveDay != day else { return }
-        lastActiveDay = day
+        guard isOn, defaults.string(forKey: Self.activeDayKey) != day else { return }
+        defaults.set(day, forKey: Self.activeDayKey)
         count(.appActive)
     }
 
@@ -240,10 +263,10 @@ final class Telemetry {
         return Batch(install: Self.hashed(installID()), app: Self.appVersion, os: Self.macOSMajor, events: entries)
     }
 
-    /// Sends what's waiting, off the main thread. Never retried, never shown.
-    /// `cancellable` false: a sign-out's last batch, which goes even though the ID is about to change.
+    /// Sends what's waiting, off the main thread. Never retried, never shown. Turning sharing off or a
+    /// new install ID cancels it.
     @discardableResult
-    func flush(cancellable: Bool = true) -> Task<Void, Never>? {
+    func flush() -> Task<Void, Never>? {
         guard let batch = takeBatch() else { return nil }
         if debug {
             let data = (try? JSONEncoder.sorted.encode(batch)) ?? Data()
@@ -257,7 +280,6 @@ final class Telemetry {
             guard !Task.isCancelled else { return }
             await send(batch)
         }
-        guard cancellable else { return task }
         inFlight[id] = task
         Task { [weak self] in
             await task.value

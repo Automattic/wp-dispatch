@@ -4,35 +4,38 @@
 #
 #   counter/tools/smoke.sh https://<space>.space.fast [--writes]
 #
-# Without --writes it only checks redirects and access (nothing is counted except as "bot", since
-# curl's user agent counts as a bot). With --writes it also posts test batches under a random install
-# ID and checks they were counted: use it on the throwaway Space, not the real one.
+# Without --writes it counts nothing: redirects are checked with HEAD, which the counter never counts,
+# so it's safe on the real Space. With --writes it also downloads as Sparkle and posts test batches
+# under a random install ID, and checks the counts moved by exactly that much: only on the throwaway
+# Space. Both need the read-only token in ~/.config/dispatch-counts/token.
 set -e
 URL=${1:?usage: smoke.sh <url> [--writes]}
 WRITES=false; [[ "$2" == "--writes" ]] && WRITES=true
 TOKEN_FILE=~/.config/dispatch-counts/token
+[[ -r $TOKEN_FILE ]] || { print "No token in $TOKEN_FILE: make the read-only token first." >&2; exit 1 }
+FAILED=0
 ok() { print "✓ $1" }
 bad() { print "✗ $1" >&2; FAILED=1 }
-FAILED=0
-loc() { curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -A "${2:-curl/8}" "$URL$1" }
+# Spacefast reads a machine token from X-SF-Authorization. Passed on stdin so it never shows in ps.
+authed() { print -r -- "X-SF-Authorization: Bearer $(<$TOKEN_FILE)" | curl -sS -H @- "$@" }
+head302() { curl -sS -I -o /dev/null -w '%{http_code} %{redirect_url}' -A "${2:-Mozilla/5.0}" "$URL$1" }
+counts() { authed "$URL/api/counts" }
+num() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const c=JSON.parse(s);console.log(Number(($1))||0)})" }
 
-[[ "$(loc /download)" == "302 https://dispatchapp.space.fast/get/latest.zip" ]] && ok "/download redirects to /get/latest.zip" || bad "/download: $(loc /download)"
-[[ "$(loc /update/0.7.0.zip 'Dispatch/0.7.0 Sparkle/2.10.0')" == "302 https://dispatchapp.space.fast/releases/Dispatch-0.7.0.zip" ]] && ok "/update/<v>.zip redirects to that zip" || bad "/update: $(loc /update/0.7.0.zip)"
-[[ "$(loc /update/latest.zip)" == 404* ]] && ok "/update refuses a name that isn't a version" || bad "/update/latest.zip: $(loc /update/latest.zip)"
+# Redirects, uncounted.
+[[ "$(head302 /download)" == "302 https://dispatchapp.space.fast/get/latest.zip" ]] && ok "/download redirects to /get/latest.zip" || bad "/download: $(head302 /download)"
+[[ "$(head302 /update/0.7.0.zip)" == "302 https://dispatchapp.space.fast/releases/Dispatch-0.7.0.zip" ]] && ok "/update/<v>.zip redirects to that zip" || bad "/update: $(head302 /update/0.7.0.zip)"
+[[ "$(head302 /update/latest.zip)" == 404* ]] && ok "/update refuses a name that isn't a version" || bad "/update/latest.zip: $(head302 /update/latest.zip)"
 
-# Access: the page and the counts are private; the token reads counts and can't post.
+# Access: signed out, the page and the counts must be refused or sent to sign-in. A 500 isn't "private".
 for p in / /api/counts; do
   code=$(curl -sS -o /dev/null -w '%{http_code}' "$URL$p")
-  [[ $code == 200 ]] && bad "$p is open to anyone" || ok "$p is private signed out ($code)"
+  [[ $code == 401 || $code == 403 || $code == 302 || $code == 303 ]] && ok "$p is private signed out ($code)" || bad "$p signed out: $code"
 done
-if [[ -r $TOKEN_FILE ]]; then
-  code=$(print -r -- "X-SF-Authorization: Bearer $(<$TOKEN_FILE)" | curl -sS -o /dev/null -w '%{http_code}' -H @- "$URL/api/counts")
-  [[ $code == 200 ]] && ok "the token reads /api/counts" || bad "the token can't read /api/counts ($code)"
-  code=$(print -r -- "X-SF-Authorization: Bearer $(<$TOKEN_FILE)" | curl -sS -o /dev/null -w '%{http_code}' -H @- "$URL/")
-  [[ $code == 200 ]] && bad "the token opens the counts page too" || ok "the token opens only /api/counts ($code)"
-else
-  print "  (no token in $TOKEN_FILE: skipped the token checks)"
-fi
+code=$(authed -o /dev/null -w '%{http_code}' "$URL/api/counts")
+[[ $code == 200 ]] && ok "the token reads /api/counts" || bad "the token can't read /api/counts ($code)"
+code=$(authed -o /dev/null -w '%{http_code}' "$URL/")
+[[ $code != 200 ]] && ok "the token doesn't open the counts page ($code)" || bad "the token opens the counts page too"
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"install":"x"}' "$URL/api/events")
 [[ $code == 422 ]] && ok "/api/events refuses a bad batch" || bad "/api/events bad batch: $code"
@@ -40,17 +43,26 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' "$URL/api/prune")
 [[ $code == 204 ]] && ok "/api/prune runs" || bad "/api/prune: $code"
 
 if $WRITES; then
+  before=$(counts)
+  liked0=$(print -r -- $before | num 'c.events.filter(e=>e.event==="post_liked").reduce((a,e)=>a+e.today,0)')
+  upd0=$(print -r -- $before | num 'c.downloads.update.today')
+  # One Sparkle update download.
+  curl -sS -o /dev/null -A 'Dispatch/0.0.1 Sparkle/2.10.0' "$URL/update/0.7.0.zip"
+  # Two batches at once: both must count (atomic upserts on MySQL).
   ID=$(openssl rand -hex 32)
   body() { print -r -- "{\"install\":\"$ID\",\"app\":\"0.0.1\",\"os\":15,\"events\":[{\"name\":\"post_liked\",\"n\":$1}]}" }
-  # Two at once: both must count (atomic upserts on MySQL).
-  curl -sS -o /dev/null -X POST -H 'content-type: application/json' -d "$(body 2)" "$URL/api/events" &
-  curl -sS -o /dev/null -X POST -H 'content-type: application/json' -d "$(body 3)" "$URL/api/events" &
+  s1=$(mktemp); s2=$(mktemp)
+  curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$(body 2)" "$URL/api/events" > $s1 &
+  curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d "$(body 3)" "$URL/api/events" > $s2 &
   wait
-  if [[ -r $TOKEN_FILE ]]; then
-    n=$(print -r -- "X-SF-Authorization: Bearer $(<$TOKEN_FILE)" | curl -sS -H @- "$URL/api/counts" \
-      | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s).events.find(e=>e.event==="post_liked");console.log(e?e.today:0)})')
-    (( n >= 5 )) && ok "two batches at once both counted ($n post_liked today)" || bad "concurrent batches: post_liked today is $n, expected at least 5"
-  fi
+  [[ "$(<$s1) $(<$s2)" == "204 204" ]] && ok "both batches were taken" || bad "batch answers: $(<$s1) $(<$s2)"
+  rm -f $s1 $s2
+  after=$(counts)
+  liked1=$(print -r -- $after | num 'c.events.filter(e=>e.event==="post_liked").reduce((a,e)=>a+e.today,0)')
+  upd1=$(print -r -- $after | num 'c.downloads.update.today')
+  (( liked1 - liked0 == 5 )) && ok "two batches at once added exactly 5" || bad "post_liked moved by $(( liked1 - liked0 )), expected 5"
+  (( upd1 - upd0 == 1 )) && ok "the Sparkle download counted as one update" || bad "updates moved by $(( upd1 - upd0 )), expected 1"
+  print "  To check COUNTS_OFF: set it on the Space (sf env set COUNTS_OFF 1 --no-secret), run this again with --writes and expect both counts to stay put, then remove it."
 fi
 
 (( FAILED )) && { print "Something failed." >&2; exit 1 }

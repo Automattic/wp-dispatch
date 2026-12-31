@@ -151,15 +151,12 @@ final class Store: ObservableObject {
             signOutError = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
             return
         }
-        // Counted under the old install ID; endSession() then drops what's waiting and starts a new one.
-        Telemetry.shared.count(.signedOut)
-        Telemetry.shared.flush(cancellable: false)
+        // What was waiting is dropped, signed_out goes under the old ID, and the next account gets a new one.
+        Telemetry.shared.signedOut()
         endSession()
     }
 
     private func endSession() {
-        // A new install ID for whoever signs in next: two accounts never share one.
-        Telemetry.shared.newInstallID()
         signOutError = nil
         token = nil
         userID = nil
@@ -174,6 +171,8 @@ final class Store: ObservableObject {
         // The token is dead either way: if it can't be deleted, the next launch tries it, gets
         // invalid_token and ends up here again.
         try? Credentials.remove(["token", "tokenExpires"])
+        // A new install ID for whoever signs in next: two accounts never share one.
+        Telemetry.shared.newInstallID()
         endSession()
         sessionExpired = true
         Alerts.shared.sessionExpired()

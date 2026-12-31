@@ -53,19 +53,21 @@ final class TelemetryTests: XCTestCase {
         }
     }
 
-    func testDebugNeverSendsEvenWithAStagedRun() async {
+    func testDebugNeverTurnsCountingOn() async {
         let sent = Sent()
-        // Debug alone: counts are printed, not sent.
-        let debug = Telemetry(environment: ["DISPATCH_USAGE_DEBUG": "1"], defaults: defaults, send: { sent.add($0) }, allowed: false)
-        XCTAssertTrue(debug.debug)
-        debug.count(.appOpened)
-        XCTAssertNil(debug.flush())
-        // Debug with the drift check: still nothing sent.
-        let staged = Telemetry(environment: ["DISPATCH_USAGE_DEBUG": "1", "DISPATCH_DEMO": "x"], defaults: defaults, send: { sent.add($0) })
-        staged.count(.appOpened)
-        XCTAssertNil(staged.flush())
+        // Debug with the drift check, or under tests: nothing counted, no ID, nothing sent or printed.
+        for env in [["DISPATCH_USAGE_DEBUG": "1"], ["DISPATCH_USAGE_DEBUG": "1", "DISPATCH_DEMO": "x"]] {
+            let t = Telemetry(environment: env, defaults: defaults, send: { sent.add($0) })
+            XCTAssertTrue(t.debug)
+            XCTAssertFalse(t.isAllowed)
+            t.start()
+            t.count(.appOpened)
+            XCTAssertTrue(t.pending.isEmpty)
+            XCTAssertNil(t.flush())
+        }
         try? await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertTrue(sent.batches.isEmpty)
+        XCTAssertNil(defaults.string(forKey: Telemetry.installKey))
     }
 
     // MARK: Only fixed names and labels
@@ -163,7 +165,7 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(t.pending, ["panel_shown/menubar": 1, "panel_shown/window": 1])
     }
 
-    func testActiveOncePerDay() async {
+    func testActiveOncePerDayPerInstall() async {
         var clock = Date(timeIntervalSince1970: 1_800_000_000)
         let sent = Sent()
         let t = make(sent, now: { clock })
@@ -172,9 +174,27 @@ final class TelemetryTests: XCTestCase {
         await t.flush()?.value
         clock += 3600
         XCTAssertNil(t.tick(), "same day: nothing new to send")
+        // A relaunch the same day doesn't count it again.
+        let relaunched = make(sent, now: { clock })
+        relaunched.start()
+        XCTAssertEqual(relaunched.pending, ["app_opened": 1])
+        _ = relaunched.takeBatch()
         clock += 86400
         await t.tick()?.value
         XCTAssertEqual(sent.batches.map { $0.events.map(\.name) }, [["app_active", "app_opened"], ["app_active"]])
+        // A new install ID counts its first day.
+        t.newInstallID()
+        t.tick()
+        XCTAssertEqual(t.pending, [:], "tick sent it")
+    }
+
+    func testActiveIsntMarkedWhileOff() {
+        let t = make(Sent())
+        t.isEnabled = false
+        t.start()
+        t.isEnabled = true
+        t.tick()
+        XCTAssertNotNil(defaults.string(forKey: Telemetry.activeDayKey), "counted once it was turned on")
     }
 
     // MARK: Turning it off
@@ -227,14 +247,44 @@ final class TelemetryTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
-    func testSignOutsLastBatchStillGoes() async {
+    func testSignOutDropsWhatsWaitingAndSendsOnlySignedOut() async throws {
         let sent = Sent()
         let t = make(sent)
-        t.count(.signedOut)
-        let task = t.flush(cancellable: false)
-        t.newInstallID()
+        t.count(.appOpened)
+        _ = t.takeBatch() // makes the install ID
+        let before = try XCTUnwrap(defaults.string(forKey: Telemetry.installKey))
+        t.count(.sectionViewed, "reader")
+        t.count(.postLiked)
+        await t.signedOut()?.value
+        XCTAssertEqual(sent.batches.map { $0.events.map(\.name) }, [["signed_out"]])
+        XCTAssertEqual(sent.batches.first?.install, Telemetry.hashed(before))
+        XCTAssertNil(defaults.string(forKey: Telemetry.installKey), "the next batch gets a new ID")
+    }
+
+    func testTurningItOffCancelsTheSignOutBatch() async {
+        let started = expectation(description: "send started")
+        let sent = Sent()
+        let t = Telemetry(environment: [:], defaults: defaults, send: { batch in
+            started.fulfill()
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if !Task.isCancelled { sent.add(batch) }
+        }, allowed: true)
+        let task = t.signedOut()
+        await fulfillment(of: [started], timeout: 2)
+        t.isEnabled = false
         await task?.value
-        XCTAssertEqual(sent.batches.first?.events.map(\.name), ["signed_out"])
+        XCTAssertTrue(sent.batches.isEmpty)
+    }
+
+    func testAnActionFinishingAfterSignOutIsntCounted() {
+        let t = make(Sent())
+        let started = t.session
+        t.signedOut()
+        t.count(.postLiked, session: started)
+        t.count(.commentSent, "reader", session: started)
+        XCTAssertTrue(t.pending.isEmpty)
+        t.count(.postLiked, session: t.session)
+        XCTAssertEqual(t.pending, ["post_liked": 1])
     }
 
     func testNewInstallIDCancelsASendOnItsWay() async {

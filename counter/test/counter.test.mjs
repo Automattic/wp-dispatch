@@ -205,6 +205,7 @@ test("bad batches are refused", async () => {
     [batch({ events: Array.from({ length: 51 }, () => ({ name: "app_opened", n: 1 })) }), 422],
     [batch({ events: [{ name: "app_opened", n: 501 }] }), 422],
     [batch({ events: [{ name: "app_opened", n: 0 }] }), 422],
+    [batch({ events: Array.from({ length: 5 }, () => ({ name: "app_opened", n: 500 })) }), 422], // 2,500 in one batch
     [batch({ events: [{ name: "app_opened", n: 1.5 }] }), 422],
     ["not json", 400],
     [JSON.stringify(batch()) + " ".repeat(9000), 413],
@@ -231,12 +232,20 @@ test("COUNTS_OFF takes the batch and stores nothing", async () => {
 
 test("an install's counts past the daily cap are ignored", async () => {
   const env = testEnv();
-  const big = { events: Array.from({ length: 10 }, () => ({ name: "app_opened", n: 500 })) };
-  await events(post("/api/events", batch(big)), { env }); // 5,000: at the cap
-  const res = await events(post("/api/events", batch()), { env });
-  assert.equal(res.status, 204);
-  const row = all(env, `SELECT n FROM ${tables(env).events}`)[0];
-  assert.equal(row.n, PER_INSTALL_PER_DAY);
+  const big = { events: Array.from({ length: 4 }, () => ({ name: "app_opened", n: 500 })) };
+  for (let i = 0; i < 2; i++) await events(post("/api/events", batch(big)), { env }); // 4,000
+  const over = await events(post("/api/events", batch(big)), { env }); // would be 6,000
+  assert.equal(over.status, 204);
+  await events(post("/api/events", batch()), { env }); // 4,001: still under
+  assert.equal(all(env, `SELECT n FROM ${tables(env).events}`)[0].n, 4001);
+  assert.ok(all(env, `SELECT n FROM ${tables(env).installs}`)[0].n <= PER_INSTALL_PER_DAY);
+});
+
+test("the body limit is in bytes", async () => {
+  const env = testEnv();
+  // Under 8,192 characters but over 8,192 bytes.
+  const res = await events(post("/api/events", JSON.stringify(batch()) + " ".repeat(10) + "é".repeat(4100)), { env });
+  assert.equal(res.status, 413);
 });
 
 test("new installs past the day's budget are refused, known ones still count", async () => {
