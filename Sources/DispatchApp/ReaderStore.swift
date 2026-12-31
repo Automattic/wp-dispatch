@@ -39,11 +39,15 @@ struct ReaderPost: Codable, Identifiable, Hashable {
     /// Whether you've read it, per WordPress.com (shared with the web Reader). Nil in Saved and site feeds.
     let is_seen: Bool?
     let feed_ID: Int?
+    /// Read straight from the site's own feed (`SiteFeed`), not WordPress.com: nothing to like, save or mark.
+    /// Kept when stored (Later), so a reopened post stays read-only.
+    var fromSiteFeed = false
 
     var isExternal: Bool { is_external ?? false }
 
     private enum CodingKeys: String, CodingKey {
         case postID = "ID", site_ID, title, URL, date, excerpt, content, site_name, site_icon, author, word_count, is_external, metadata, like_count, i_like, comment_count, feed_item_ID, views, is_seen, feed_ID
+        case fromSiteFeed = "dispatch_from_site_feed"
     }
     private enum FeedKeys: String, CodingKey { case discussion }
     private struct Discussion: Decodable { let comment_count: Int? }
@@ -74,6 +78,7 @@ struct ReaderPost: Codable, Identifiable, Hashable {
         feed_item_ID = int(.feed_item_ID)
         is_seen = (try? c.decode(Bool.self, forKey: .is_seen)) ?? int(.is_seen).map { $0 != 0 }
         feed_ID = int(.feed_ID)
+        fromSiteFeed = (try? c.decode(Bool.self, forKey: .fromSiteFeed)) ?? false
         views = (try? c.decode(String.self, forKey: .views)) ?? int(.views).map { $0.formatted(.number.notation(.compactName)) }
     }
 
@@ -255,6 +260,8 @@ final class ReaderStore: ObservableObject {
 
     /// The Sites tab's list lives in `SubscriptionStore`; the controller hooks this up.
     var onSitesRefresh: () -> Void = {}
+    /// A followed site's posts from its own feed, when WordPress.com has none for it. Hooked to `SubscriptionStore`.
+    var sitePosts: (_ id: Int, _ isFeed: Bool) async -> [ReaderPost]? = { _, _ in nil }
 
     /// After a follow or unfollow: names and icons again, and the feeds that list followed sites.
     func followsChanged() {
@@ -301,6 +308,16 @@ final class ReaderStore: ObservableObject {
             case .p2s: "read/a8c?number=20"
             case .site(let id, let isFeed): Self.streamPath(id, isFeed: isFeed, number: 20)
             case .saved, .sites: ""
+            }
+            // A site WordPress.com can't read (its API is off) or hasn't yet: read its own feed instead.
+            if case .site(let id, let isFeed) = feed, before == nil {
+                var posts: [ReaderPost] = []
+                var failure: Error?
+                do { posts = try await get(path).posts } catch { failure = error }
+                if !posts.isEmpty { return Page(posts: posts, before: posts.last?.date, done: false) }
+                if let direct = await sitePosts(id, isFeed), !direct.isEmpty { return Page(posts: direct, before: nil, done: true) }
+                if let failure { throw failure } // WordPress.com's error, since there's nothing else to show
+                return Page(posts: [], before: nil, done: true)
             }
             let posts = try await get(path).posts
             return Page(posts: posts, before: posts.last?.date, done: posts.isEmpty)
@@ -414,6 +431,7 @@ final class ReaderStore: ObservableObject {
     func setSeen(_ post: ReaderPost, _ seen: Bool) {
         guard isSeen(post) != seen else { return }
         seenNow[post.id] = seen
+        if post.fromSiteFeed { return } // WordPress.com doesn't have it
         let action = seen ? "new" : "delete"
         // WordPress.com only takes its own app names as the source; Dispatch is a Reader, like the web one.
         let (path, body): (String, [String: Any]) = post.isExternal
@@ -659,6 +677,10 @@ final class ReaderStore: ObservableObject {
 
     /// Flips it here right away, then tells WordPress.com; puts it back if that fails.
     func toggleSave(_ post: ReaderPost) {
+        guard !post.fromSiteFeed else {
+            error = "Couldn’t save it. WordPress.com can’t read this site right now, so its posts come straight from the site and can’t be saved."
+            return
+        }
         let wasSaved = isSaved(post)
         let keys = wasSaved ? saveKeys(post).filter { savedKeys?.contains($0.id) ?? true } : [saveKey(post)]
         let before = (saved, savedKeys)
@@ -735,11 +757,12 @@ final class ReaderStore: ObservableObject {
         }
         let avatar = post.author?.avatar_URL.flatMap { $0.isEmpty ? nil : $0 } ?? icon(for: post)
         let html = ReaderPage.html(
-            eyebrow: nil, title: post.title ?? "",
+            // A feed WordPress.com has no ID for yet: its name, with no link to a site that can't open.
+            eyebrow: post.site_ID == 0 ? post.site_name?.plainText : nil, title: post.title ?? "",
             author: post.author?.name, avatar: avatar, date: post.date, url: post.URL,
             likers: [], content: content ?? "", terms: store.mentionTerms,
-            eyebrowHTML: ReaderPage.siteLink(post.site_ID, isFeed: post.isExternal,
-                                             label: post.site_name ?? siteName(post.site_ID)))
+            eyebrowHTML: post.site_ID == 0 ? nil : ReaderPage.siteLink(post.site_ID, isFeed: post.isExternal,
+                                                                      label: post.site_name ?? siteName(post.site_ID)))
         pages[post.id] = html
         return html
     }

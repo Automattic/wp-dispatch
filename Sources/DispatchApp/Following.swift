@@ -644,7 +644,8 @@ struct SitePage: View {
             .padding(.horizontal, 28)
             .padding(.vertical, 20)
         }
-        .task(id: candidate.id) { await load() }
+        // Again once followed: a feed WordPress.com hadn't read yet gets its IDs then.
+        .task(id: "\(candidate.id) \(sub?.id ?? "")") { await load() }
     }
 
     private func settingRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
@@ -659,7 +660,12 @@ struct SitePage: View {
     private func load() async {
         info = nil; counts = nil; posts = nil
         var full = candidate
-        if let feedID = candidate.feedID, let f = await subs.feed(feedID) {
+        if full.feedID == nil, full.blogID == nil, let sub = subs.subscription(for: candidate) {
+            full.feedID = sub.feedID; full.blogID = sub.blogID
+            if sub.name != sub.host { full.name = sub.name }
+            if full.icon == nil { full.icon = sub.icon }
+        }
+        if let feedID = full.feedID, let f = await subs.feed(feedID) {
             full.about = f.about ?? full.about
             full.followers = f.followers ?? full.followers
             if full.icon == nil { full.icon = f.icon }
@@ -823,6 +829,7 @@ struct FollowPalette: View {
         busy = true
         Task {
             do {
+                // A feed found without IDs comes back with them: follow waits for the list to reload.
                 let sub = try await subs.follow(cand)
                 query.followed = sub.id
                 if thenOpen { open(cand) }
@@ -832,7 +839,7 @@ struct FollowPalette: View {
     }
 
     private func open(_ cand: SiteCandidate) {
-        guard let feed = cand.readerFeed else { return }
+        guard let feed = cand.readerFeed ?? subs.subscription(for: cand)?.readerFeed else { return }
         c.paletteOpen = false
         c.showOnly(feed, name: cand.name, icon: subs.icon(cand.icon, host: cand.host))
     }
