@@ -7,6 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: PanelController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Demo.renderURL != nil && !Demo.isOn {
+            FileHandle.standardError.write(Data("DISPATCH_RENDER needs DISPATCH_DEMO=<site/demo-data.json>.\n".utf8))
+            exit(2)
+        }
         if Demo.isRendering {
             let controller = PanelController(store: Store())
             self.controller = controller

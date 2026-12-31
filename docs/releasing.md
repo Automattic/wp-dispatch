@@ -10,13 +10,29 @@ Dispatch ships as a zip on its website and updates itself with [Sparkle](https:/
 | Site source | `site/`: `index.html`, the interactive demo (`sim.js` and `sim.css`), `appcast.xml`, `_redirects` and `releases/`. |
 | Update feed | `https://dispatchapp.space.fast/appcast.xml`, set as `SUFeedURL` in `Info.plist`. It's generated, so don't edit it by hand. |
 | Download button | `/download`, a 302 redirect in `site/_redirects` that `release.sh` rewrites for each release. |
-| Release zips and deltas | `site/releases/`. They're gitignored and published with the site. The appcast keeps 5 versions. |
+| Release zip | `site/releases/Dispatch-<version>.zip`, the notarized zip from Buildkite. Gitignored and published with the site. The appcast lists only this one release, with no delta updates. |
 | Update signing key | EdDSA private key in the login Keychain, under the account `dispatch`. The public key is `SUPublicEDKey` in `Info.plist`. |
 | Sparkle tools | `.build/artifacts/sparkle/Sparkle/bin/` (`generate_keys`, `generate_appcast`, `sign_update`), available after the first build. |
+| Signed builds | Buildkite, on [`Automattic/wp-dispatch`](https://github.com/Automattic/wp-dispatch): `.buildkite/pipeline.yml` and the fastlane lanes in `fastlane/Fastfile`. See below. |
 
-## Downloads are paused
+## Signed builds on Buildkite
 
-Until Dispatch is signed with a Developer ID (requested from Apps Infra, AINFRA), the site offers no download: the home page shows a notice instead of the button, the nav and the release log have no Download link, the Installing steps are gone, and `/download` redirects to the notice. Installed copies still update through Sparkle, so the appcast and the release zips stay published. Hold off on releases until the build is signed; `release.sh` would point `/download` back at the new zip. To bring downloads back, undo the "Pause downloads" commit.
+Every Buildkite build of `Automattic/wp-dispatch` stops at an input step, "Build a signed and notarized artifact?". Unblock it and a `mac` agent runs `.buildkite/commands/build-sign-notarize.sh`:
+
+1. fetches Automattic's Developer ID Application certificate with fastlane match (`bundle exec fastlane configure_code_signing`, read-only),
+2. builds with `SIGN_IDENTITY="Developer ID Application: Automattic, Inc. (PZYM8XX95Q)" ./build.sh`, so the hardened runtime is on,
+3. notarizes and staples the app (`fastlane notarize_app`), checking the signature before and after,
+4. uploads `dist/Dispatch.zip` as a build artifact, linked from the build's annotation, and sets the commit's "Build, Sign & Notarize" status.
+
+That's all it does: no version bump, no Sparkle signature, no appcast, no publish. The certificate and the App Store Connect key are CI secrets that Apps Infra (Gio Lodi) looks after; they aren't on anyone's Mac, so a signed build only comes from Buildkite. `release.sh` takes that zip and does the rest.
+
+Buildkite builds the app from the repo, `Info.plist` included, so the version has to be bumped and pushed before the Buildkite run.
+
+## Who can download
+
+The site says Dispatch is coming soon for Automatticians, and `/download` redirects to that notice. `release.sh` doesn't change the page's copy, but it does point `/download` at the new zip, and the zip and `appcast.xml` are public once published (Sparkle can't sign in). So decide who can download before a real release; the options are in Bond's `areas/felix/dispatch/docs/site-access.md`.
+
+The unsigned builds 0.1.0 to 0.6.0 are gone from the site and aren't supported. Nothing in the release process is there for them.
 
 ## Ship an update
 
@@ -24,51 +40,63 @@ Until Dispatch is signed with a Developer ID (requested from Apps Infra, AINFRA)
    ```bash
    ./build.sh --install
    ```
-2. Review everything since the last release:
+2. Set the version (the build number goes up by one), then commit it and push it to [`Automattic/wp-dispatch`](https://github.com/Automattic/wp-dispatch) (the `public` remote):
+   ```bash
+   ./release.sh --bump 0.7.0
+   ```
+   ```bash
+   git commit -m "Bump to 0.7.0" Info.plist
+   ```
+3. On Buildkite, build that commit, unblock "Build a signed and notarized artifact?" and download `dist/Dispatch.zip` from the build's annotation. The zip has the version baked in, so it must be the build of the bump commit.
+4. Review everything since the last release:
    ```bash
    ./tools/release/changes.sh
    ```
    It lists every commit since the last `Release x.y.z` commit (so don't start other commit messages that way), with its message, and the files touched.
-3. Write the release notes in `site/releases/Dispatch-<version>.html`. They're required: `release.sh` stops without them. Sparkle shows them in the update window, and they go on the public release log at https://dispatchapp.space.fast/releases/.
+5. Write the release notes in `site/releases/Dispatch-<version>.html`. They're required: `release.sh` stops without them. Sparkle shows them in the update window, and they go on the public release log at https://dispatchapp.space.fast/releases/.
    - Format: `<h2>Dispatch 0.5.0</h2><ul><li><strong>Short headline.</strong> A sentence on what's better for you.</li></ul>`.
    - Lead with what people get, not how it was built. Leave out work that doesn't change the app (website, tooling, docs), and anything internal to Automattic: the notes are public.
    - Patch versions for fixes, minor versions for new features.
-4. Release:
+6. Try it without publishing, then release:
    ```bash
-   ./release.sh 0.2.0
+   ./release.sh 0.7.0 ~/Downloads/Dispatch.zip --dry-run
+   ```
+   ```bash
+   ./release.sh 0.7.0 ~/Downloads/Dispatch.zip
    ```
    The script:
-   - checks for the release notes (and shows what's changed if they're missing),
+   - checks that `Info.plist` is at that version and the release notes exist (and shows what's changed if they're missing),
    - runs the drift check (`tools/drift/check.sh`),
-   - checks the signing key,
-   - downloads the current release's zip if it's missing,
-   - bumps `CFBundleShortVersionString` and `CFBundleVersion` (+1),
-   - builds, zips and signs the app,
-   - regenerates `appcast.xml`, including a delta from the previous build,
-   - rebuilds the release log, `site/releases/index.html` (`tools/release/log.mjs`),
-   - rewrites `/download`,
-   - publishes `site/` to the Space.
+   - checks the Sparkle key in the Keychain matches `SUPublicEDKey`,
+   - checks the app in the zip: `com.automattic.dispatch`, the same version and build as `Info.plist`, the same `SUPublicEDKey`, signed with Automattic's Developer ID with a secure timestamp, a notarization ticket stapled, and accepted by Gatekeeper,
+   - copies the zip to `site/releases/` (removing any other zips there) and EdDSA-signs it,
+   - writes `appcast.xml` with this one release and its notes, then signs the feed itself,
+   - rebuilds the release log, `site/releases/index.html` (`tools/release/log.mjs`), and the demo's version,
+   - points `/download` at the zip,
+   - publishes `site/` to the Space (not with `--dry-run`).
 
-   The first run on a Mac may show a Keychain prompt for `generate_appcast`. Click **Always Allow**.
-5. Check that it's live:
+   The first run on a Mac may show a Keychain prompt for `sign_update`. Click **Always Allow**. To check the appcast by hand: `.build/artifacts/sparkle/Sparkle/bin/sign_update --account dispatch --verify site/appcast.xml`.
+7. Check that it's live:
    ```bash
    curl -s https://dispatchapp.space.fast/appcast.xml | grep shortVersionString
    ```
    ```bash
    curl -sI https://dispatchapp.space.fast/download | grep -i location
    ```
-6. Commit what the release changed and push:
+8. Commit what the release changed and push:
    ```bash
-   git add Info.plist site/appcast.xml site/_redirects site/index.html site/sim.js site/releases/*.html
+   git add site/appcast.xml site/_redirects site/index.html site/sim.js site/releases/*.html
    ```
    ```bash
-   git commit -m "Release 0.2.0"
+   git commit -m "Release 0.7.0"
    ```
    ```bash
    git push
    ```
 
-Use `./release.sh 0.2.0 --no-publish` to do everything except publishing. If the build fails partway through, `Info.plist` stays bumped, so fix the problem and run the same command again. The build number keeps counting up, which is harmless.
+A `--dry-run` leaves `site/` alone: it works on a copy in `build/dry-run/site/` (made fresh each time) and prints the command to compare the two. If the release stops on the zip, fix the build (or bump again and rebuild on Buildkite) and run the same command again.
+
+To test the script without a notarized zip, `RELEASE_ALLOW_UNSIGNED=1` turns the signature check into a warning. It only works with `--dry-run`.
 
 Versions use `MAJOR.MINOR.PATCH`. Sparkle decides what's newer by `CFBundleVersion` (the build number), so never lower it or reuse one.
 
@@ -83,15 +111,15 @@ Versions use `MAJOR.MINOR.PATCH`. Sparkle decides what's newer by `CFBundleVersi
    ```
    If the key is lost for good, current installs can't verify new updates. Everyone would have to download a new build by hand, and that build would need a new key in `SUPublicEDKey`. Keep a backup in a password manager.
 2. **Spacefast.** Run `sf login` with an account that's a member of Shaun's Team. `release.sh` always publishes to the Space ID above (`site/.spacefast/space.json` names the same Space, `dispatchapp`), so it can't accidentally create a new Space.
-3. **Previous zips.** `release.sh` downloads the current release's zip if `site/releases/` doesn't have it. Older zips aren't needed.
+3. **Sparkle's tools.** `release.sh` runs `swift package resolve` if they're missing. No old zips are needed.
 
 ## Testing an update
 
 To check that installed copies really update:
 
-1. Install the current release from its zip:
+1. Install the current release from its zip (keep a copy: `release.sh` replaces it in `site/releases/`):
    ```bash
-   ditto -x -k site/releases/Dispatch-<old>.zip ~/Applications/
+   ditto -x -k Dispatch-<old>.zip ~/Applications/
    ```
    Then launch it.
 2. Release a new version.
@@ -114,8 +142,6 @@ To check that installed copies really update:
    ```bash
    defaults delete com.automattic.dispatch SUAutomaticallyUpdate
    ```
-
-The 0.1.0 → 0.1.1 test on 2026-10-28 passed. It installed a 1.3 KB delta, the signature stayed valid, and macOS didn't flag the app as downloaded.
 
 ## Website
 
@@ -160,10 +186,5 @@ Never put real notifications, P2 content or anything internal to Automattic on t
 
 ## Not done yet
 
-- **Developer ID signing and notarization.** Builds are ad-hoc signed, so a first install from the website shows macOS's "can't verify" warning, and the user has to click System Settings → Privacy & Security → **Open Anyway**. Sparkle updates after that don't hit the warning. To fix it:
-  1. Get a Developer ID Application certificate.
-  2. Build with `SIGN_IDENTITY="Developer ID Application: …" ./build.sh`.
-  3. Add `xcrun notarytool submit … --wait` and `xcrun stapler staple` to `release.sh`, between building and zipping.
-  4. Remove the "Open Anyway" step from the site.
-- **Test an update across the bundle ID change.** The bundle ID moved from `com.shaunandrews.dispatch` to `com.automattic.dispatch` after 0.6.0. `AppData.migrateFromOldName()` carries the settings over, but Open at Login and notification permission belong to the old ID and have to be turned on again. Before shipping 0.7.0, update a 0.6.0 install with `--no-publish` builds (see "Testing an update") to make sure Sparkle installs it.
+- **Who can download.** See "Who can download" above.
 - **Automattic-owned OAuth client.** The app signs in with Shaun's WordPress.com app, 151672. See [auth.md](auth.md).

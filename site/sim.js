@@ -124,7 +124,7 @@
           <div class="sim-keys" data-a="keysHelp"><div class="card">
           <b>Keyboard Shortcuts</b>
           <div class="cols">${[
-            ["Lists", [["← →", "Previous or next list, across sections"], ["⇧← ⇧→", "Previous or next section"], ["⌘1 ⌘2 ⌘3", "Notifications, Reader, Later"], ["⇥ ⇧⇥", "Next or previous section"], ["↑ ↓", "Move through the list (or j, k)"], ["⌘↑", "Back to the top"], ["esc", "Back out: a site’s feed, the reader, the panel"]]],
+            ["Lists", [["← →", "Previous or next list, across sections"], ["⇧← ⇧→", "Previous or next section"], ["⌘1 ⌘2 ⌘3", "Notifications, Reader, Later"], ["⇥ ⇧⇥", "Next or previous section"], ["↑ ↓", "Move through the list (or j, k)"], ["⌘↑", "Back to the top"], ["⌘R", "Refresh"], ["esc", "Back out: a site’s feed, the reader, the panel"]]],
             ["Reading", [["Space ⇧Space", "Page down or up"], ["l", "Like"], ["s", "Save"], ["m", "Remind me later"], ["o", "Open in the browser"], ["u", "Mark unread (or read)"], ["⌘+ ⌘−", "Bigger or smaller text (⌘0 resets)"], ["click", "An image, to open it in Quick Look"], ["c", "Comments"], ["f", "Comments full height"], ["r", "Reply"], ["⌘↩", "Send a comment"]]],
             ["Later", [["↑ ↓", "Highlight a reminder"], ["↩", "Open it"], ["⌫", "Done"]]],
           ].map(([title, rows]) => `<div><i>${title}</i>${rows.map(([keys, what]) => `<p><span>${keys.split(" ").map((x) => `<kbd>${x}</kbd>`).join("")}</span>${what}</p>`).join("")}</div>`).join("")}</div>
@@ -203,7 +203,7 @@
         + `<div class="dim">Menu Bar Count</div>` + [["all", "All Unread"], ["conversations", "Mentions and Replies"], ["none", "Nothing"]]
           .map(([v, label]) => `<button class="check ${(st.count || "all") === v ? "on" : ""}" data-a="menuCount" data-v="${v}">${label}</button>`).join("") + "<hr>"
         + item("Check for Updates…", "You're on the latest version") + `<div class="dim">Dispatch ${VERSION}</div><hr>`
-        + item("Sign out", "Signs out of WordPress.com") + item("Restart", "Restarts Dispatch") + item("Quit", "Quits Dispatch");
+        + item("Sign Out", "Signs out of WordPress.com") + item("Restart", "Restarts Dispatch") + item("Quit", "Quits Dispatch");
     }
 
     let thumb = null;
@@ -263,13 +263,16 @@
       const due = rem.due <= new Date();
       const pic = n ? `<div class="sim-avwrap">${av(n.who, "sim-av big", true, r("icon"))}<span class="sim-kind" style="background:${KIND[n.kind]}"${r("kind")}>${I.kind[n.kind]}</span></div>`
         : siteIcon(p.site, "", r("icon"));
-      const title = n ? `${P[n.who][0]} ${n.action}` : p.title, sub = n ? (p ? p.title : S[n.site].name) : S[p.site].name;
+      // A notification about a post leads with the post, like Reminders.remind: "Design crit" / "Theo mentioned you".
+      const what = n && `${P[n.who][0]} ${n.action.replace(/ (on|to)$/, "")}`;
+      // With no post (a follow), the whole headline is the title and there's no second line, like the app.
+      const title = n ? (p ? p.title : `${what} ${S[n.site].name}`) : p.title, sub = n ? (p ? what : "") : S[p.site].name;
       return `<div class="sim-row sim-later ${st.laterHL === key ? "on" : ""}" data-a="openLater" data-v="${key}"${r("box")}>
         ${pic}
         <div class="main">
           <div class="when ${due ? "due" : ""}"><span${r("when")}>${I.alarmFill}${due ? "Due · " : ""}${rem.label}</span></div>
           <div class="title"><span${r("title")}>${esc(title)}</span></div>
-          <div class="ex"><span${r("excerpt")}>${esc(sub)}</span></div>
+          ${sub ? `<div class="ex"><span${r("excerpt")}>${esc(sub)}</span></div>` : ""}
         </div>
         <button class="sim-icon" data-a="laterDone" data-v="${key}" title="Done"${r("done")}>${I.check}</button>
       </div>`;
@@ -333,15 +336,14 @@
       const likers = page.likers.map((who) =>
         `<span class="sim-liker" data-card="person:${who}">${av(who, "sim-av mini", false)}${P[who][0]}</span>`).join("");
       const byline = [page.author && `${av(page.author, "sim-av tiny")} <b data-card="person:${page.author}">${P[page.author][0]}</b>`,
-        page.host, longAgo(page.ago)].filter(Boolean).join("<i>·</i>");
+        page.host, longAgo(page.ago), page.read].filter(Boolean).join("<i>·</i>");
       detail.innerHTML = toolbar(s, p) + `
         <div class="sim-article">
           <div class="head">
           <div class="eyebrow">${page.eyebrow}</div>
           <h3>${esc(page.title)}</h3>
           <div class="sim-byline">${byline}</div>
-          <div class="sim-chips"><span class="sim-chip">${page.read}</span>${mentions
-            ? `<button class="sim-chip me" data-a="jump">You’re mentioned${mentions > 1 ? ` ${mentions}×` : ""}  ↓</button>` : ""}</div>
+          ${mentions ? `<div class="sim-chips"><button class="sim-chip me" data-a="jump">You’re mentioned${mentions > 1 ? ` ${mentions}×` : ""}  ↓</button></div>` : ""}
           ${likers ? `<div class="sim-likers">${likers}</div>` : ""}
           </div>
           <div class="body">${page.body.map((t) => `<p>${marked(t)}</p>`).join("")}</div>
@@ -382,12 +384,11 @@
     // a post shows the post, and an x-post shows the original under where it was cross-posted.
     function pageFor(item, p) {
       const siteLink = (site, label = S[site].name) => `<a data-a="site" data-v="${site}" title="Read this site">${esc(label)}</a>`;
-      const readTime = (words) => (words < 120 ? "Quick read" : `${Math.max(1, Math.round(words / 230))} min read`);
+      const readTime = (words) => `${Math.max(1, Math.round(words / 230))} min read`;
       const page = (o) => ({ likers: [], body: [], ...o, read: readTime(o.body?.join(" ").split(/\s+/).length ?? 0) });
       if (st.section === "reader") {
-        const read = p.read === "2 min" || p.read === "3 min" ? "Quick read" : `${p.read} read`;
         const eyebrow = p.xpost ? `Cross-posted ${siteLink(p.xpost.from)} → ${siteLink(p.xpost.to)}` : siteLink(p.site);
-        return { ...page({ eyebrow, title: p.title, author: p.author, host: S[p.site].host, ago: p.ago, body: p.body }), read };
+        return { ...page({ eyebrow, title: p.title, author: p.author, host: S[p.site].host, ago: p.ago, body: p.body }) };
       }
       const n = item;
       const comment = n.kind === "comment"

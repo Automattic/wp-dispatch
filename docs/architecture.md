@@ -68,7 +68,8 @@ Both homes share an `NSVisualEffectView` background with a stretchable rounded m
 
 ## Views
 
-**`Views.swift`**
+The SwiftUI views are split by place: `RootView.swift`, `ListPane.swift` (section tabs, filters, the ⋯ menu), `Lists.swift` (the lists, error banner, empty states), `Rows.swift`, `DetailPane.swift` (the reader pane and its web content), `Comments.swift`, `Later.swift`, `Introduction.swift`, `KeyboardHelp.swift`, `Setup.swift`, plus `Controls.swift` for shared controls and `Text.swift` for text size and HTML-to-text helpers.
+
 - `RootView` lays out the reader and list side by side, trailing-aligned and clipped, so the reader slides out from behind the list.
 - `ListPane` has two rows: the section tabs plus chrome buttons, then the filters.
 - Notification rows, post rows and compact `XPostRow`s.
@@ -78,12 +79,11 @@ Both homes share an `NSVisualEffectView` background with a stretchable rounded m
 - The comments drawer has two states that morph into each other with `matchedGeometryEffect`:
   - Closed: a horizontal strip of avatars and chat bubbles. The mouse wheel scrolls it sideways.
   - Open: a threaded list.
-- `SetupView` is the screen shown before you connect.
+- `SetupView` is the screen shown before you connect: the app icon, one line on what you get, and Connect WordPress.com. The panel sizes itself to it (`PanelController.setupHeight`).
 
 **`Reader.swift`**
 - `ReaderPage.html(...)` renders posts and notes into one HTML template, with reading time and mention highlighting.
 - `HTMLView` is the `WKWebView` wrapper. It catches `wpn://site/<id>` links, which open a site's feed in the list, and sends every other link to the browser.
-- The W logo is rendered as a template image.
 
 ## Images
 
@@ -106,7 +106,7 @@ Post HTML is untrusted: it's whatever the author wrote, and posts from self-host
 ## Mac notifications and reminders: `Alerts.swift`, `Reminders.swift`
 
 - **Banners.** After each notifications refresh, `Alerts.announce` posts a Mac notification for each unread notification newer than the last one it saw (`alertedThrough` in UserDefaults), so a launch never replays the backlog; five or more become one summary. The kinds are settings (⋯ → Notify Me About): mentions and comments on, likes and follows off.
-- **Actions on the banner.** Comments and mentions get Reply (a text field; it posts a reply to the comment, or a comment on the post), Mark as Read and Remind Me in 1 Hour. Clicking a banner opens that notification (`PanelController.open(_:)`).
+- **Actions on the banner.** Comments and mentions get Reply (a text field; it posts a reply to the comment, or a comment on the post), Mark as Read and Remind Me in 1 Hour. Clicking a banner opens that notification (`PanelController.open(_:)`). Each banner carries the WordPress.com user ID it was delivered to (`account`, from `me`); its actions only run while that same account is signed in, so a reply can never post as someone else. Sign-out takes the old account's banners down (`Alerts.signedOut`).
 - **Reminders.** Remind Me (the alarm in the reader toolbar, or right-click on a row) offers in 1 hour, in 3 hours, this evening, tomorrow morning and next week. A `Reminder` keeps what it takes to reopen the item (the note's ID, or the whole `ReaderPost`) in `reminders.json`, and schedules a local notification for its time, so it arrives even if Dispatch isn't running. Its banner has Remind Me in 1 Hour and Done; clicking it opens the item and clears the reminder. Rows with a reminder show a clock.
 - **Later.** A third section (`Section.later`, `LaterList`) lists every reminder, notifications and posts together, soonest first, with due ones marked; its tab's badge counts what's due. Clicking a row opens the item in its own section (`open(_:clear: false)`), so the reminder stays until you click Done (or reschedule it from the right-click menu).
 - `UNUserNotificationCenter` can't exist outside an app bundle, so `Alerts` creates it lazily and never in demo mode.

@@ -5,8 +5,8 @@
 The app uses WordPress.com's **implicit grant** (`response_type=token`, `scope=global`). It has no client secret, so the client ID can ship in the app and nobody has to register their own app. Studio and the WordPress.com desktop app use the same grant.
 
 1. On **Connect**, `OAuth.authorize()` opens a loopback-only listener on a port macOS picks (port 0), then opens `public-api.wordpress.com/oauth2/authorize` in the browser with `redirect_uri=http://localhost:<port>/callback`.
-2. After approval, WordPress.com redirects to `/callback#access_token=…`. Browsers don't send fragments to servers, so `/callback` serves a tiny page that forwards the fragment to `/token?…`.
-3. `/token` checks `state` and returns the token to the app.
+2. After approval, WordPress.com redirects to `/callback#access_token=…`. Browsers don't send fragments to servers, so `/callback` serves a tiny page that forwards the fragment to `/token?…`. It first wipes the fragment with `history.replaceState`, then calls `/token` with `fetch` and swaps in the page it returns, so the token never stays in the address bar or the back list.
+3. `/token` checks `state` and returns the token to the app, and a "Dispatch is connected" page to the browser. A denied or failed sign-in gets a "Couldn’t connect" page. Both are styled like the website (system font, the app icon inlined as a data URL, light and dark).
 
 The listener only accepts loopback connections, finishes only on a reply that carries this attempt's random `state` (anything else gets an error page and is ignored), escapes any text it echoes back, and gives up after 10 minutes.
 

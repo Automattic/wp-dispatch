@@ -52,16 +52,19 @@
   main { max-width: 1100px; margin: 0 auto; padding: 56px 20px 48px; }
   .intro { max-width: 760px; }
   .app-icon { display: block; width: 96px; height: 96px; margin: 0 0 18px -8px; }
+  /* No word left alone on a line: balance the page's headings, and let its paragraphs avoid orphans.
+     The demos (.sim-scale) are the app's own layout, so they keep the app's wrapping. */
+  h1, .copy h2, .rest h2 { text-wrap: balance; }
+  .lede, .copy p, .rest p, .availability span, footer { text-wrap: pretty; }
   h1 { font-size: clamp(36px, 6vw, 52px); line-height: 1.05; letter-spacing: -0.025em; margin: 0; }
-  h1 span { color: var(--muted); font-weight: 500; }
+  h1 span { color: var(--muted); font-weight: 500; white-space: nowrap; } /* "for WordPress.com" wraps as one */
   .lede { font-size: 20px; color: var(--muted); max-width: 34em; margin: 18px 0 28px; }
   .download { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .paused { display: flex; gap: 12px; align-items: flex-start; max-width: 34em; padding: 14px 16px; border-radius: 14px;
-            border: 1px solid color-mix(in srgb, #f5a623 45%, var(--line)); background: color-mix(in srgb, #f5a623 10%, var(--bg)); }
-  .paused svg { width: 20px; height: 20px; flex: none; margin-top: 2px; color: #d48806; }
-  .paused strong { display: block; }
-  .paused span { color: var(--muted); font-size: 16px; }
+  .availability { max-width: 34em; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--hover); }
+  .availability strong { display: block; }
+  .availability span { color: var(--muted); font-size: 16px; }
   .intro .meta { margin: 14px 0 0; }
+  .intro .meta a { white-space: nowrap; } /* "What's new" stays together */
   .button {
     display: inline-block; padding: 12px 22px; border-radius: 999px;
     background: var(--accent); color: var(--accent-text);
@@ -110,15 +113,14 @@
     <img class="app-icon" src="icon.png" width="96" height="96" alt="">
     <h1>Dispatch <span>for WordPress.com</span></h1>
     <p class="lede">Your WordPress.com notifications, blogs and P2s, one click away in the menu bar. Skim everything, read what matters, and never lose the afternoon to a browser tab.</p>
-    <!-- Downloads are paused until Dispatch is signed with a Developer ID. To bring them back:
-         restore the Download button here and in the nav (and in tools/release/log.mjs), the Installing
-         section below, and /download in site/_redirects (release.sh rewrites it). -->
-    <div class="paused" id="paused" role="status">
-      <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 1.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Zm-.9 4.6h1.8v5.4H9.1V6.1Zm.9 8.6a1.1 1.1 0 1 1 0-2.2 1.1 1.1 0 0 1 0 2.2Z"/></svg>
-      <div>
-        <strong>Downloads are paused for a little while.</strong>
-        <span>We're getting Dispatch signed by Apple, so it installs without warnings. Already have it? It keeps updating itself as usual.</span>
-      </div>
+    <!-- Dispatch is for Automatticians only for now, and there's no public download link on purpose.
+         The plan for a team-only download is in Bond's areas/felix/dispatch/docs/site-access.md.
+         When it's ready: put a Download button here and in the nav (and in tools/release/log.mjs),
+         restore the Installing section below, and point /download in site/_redirects at it
+         (release.sh rewrites /download to the public zip, so change that too). -->
+    <div class="availability" id="availability" role="status">
+      <strong>Coming soon for Automatticians.</strong>
+      <span>We're testing it inside Automattic first.</span>
     </div>
     <p class="meta">macOS 14 or later · Apple silicon and Intel · <a href="releases/">What's new</a></p>
   </div>
@@ -241,7 +243,7 @@
 
     <section class="install">
       <h2>Already have Dispatch?</h2>
-      <p>It checks for updates once a day, or choose Check for Updates… from its ⋯ menu. New downloads will be back once it's signed.</p>
+      <p>It checks for updates once a day, or choose Check for Updates… from its ⋯ menu.</p>
     </section>
   </div>
 </main>

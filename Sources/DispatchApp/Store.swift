@@ -81,6 +81,11 @@ final class Store: ObservableObject {
     /// When the list last came back from WordPress.com, for the header's "3m".
     @Published private(set) var updatedAt: Date?
     @Published private(set) var token: String? = Demo.isOn ? "demo" : Credentials.get("token")
+    /// The signed-in WordPress.com user, from `me`. Banners carry it, so a banner from one account
+    /// can never act with another's token. Nil until `me` answers for the current token.
+    private(set) var userID: Int?
+    /// Why the last Sign Out didn't happen. Its own state, shown on every tab, so a refresh can't clear it.
+    @Published private(set) var signOutError: String?
 
     /// True when a token we had stopped working (expired or revoked), so setup says "reconnect".
     @Published private(set) var sessionExpired = false
@@ -91,6 +96,13 @@ final class Store: ObservableObject {
     /// Words to highlight in the reader: @username, full name, first name.
     private(set) var mentionTerms: [String] = []
     private var pages: [Int: String] = [:]
+    /// Bumped by `clearPages`, so a page that was still being built then isn't cached after it.
+    private var pagesGeneration = 0
+
+    private func clearPages() {
+        pages = [:]
+        pagesGeneration += 1
+    }
 
     private let oauth = OAuth()
     private var timer: Timer?
@@ -127,16 +139,33 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Signs out only once the saved token is gone from disk; otherwise it stays signed in and says so,
+    /// because the next launch would sign straight back in.
     func signOut() {
-        Credentials.set("token", nil)
-        Credentials.set("tokenExpires", nil)
+        do {
+            try Credentials.remove(["token", "tokenExpires"])
+        } catch {
+            signOutError = "Couldn’t sign out: Dispatch couldn’t delete your saved sign-in. " + friendly(error)
+            return
+        }
+        endSession()
+    }
+
+    private func endSession() {
+        signOutError = nil
         token = nil
+        userID = nil
+        mentionTerms = []
         notes = []
-        pages = [:]
+        clearPages()
+        Alerts.shared.signedOut()
     }
 
     private func expireSession() {
-        signOut()
+        // The token is dead either way: if it can't be deleted, the next launch tries it, gets
+        // invalid_token and ends up here again.
+        try? Credentials.remove(["token", "tokenExpires"])
+        endSession()
         sessionExpired = true
         Alerts.shared.sessionExpired()
     }
@@ -144,26 +173,36 @@ final class Store: ObservableObject {
     // MARK: API
 
     func refresh() async {
-        guard token != nil else { return }
+        guard let asked = token else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             struct Response: Decodable { let notes: [Note] }
             let data = try await request("notifications/?number=40&fields=id,type,read,timestamp,icon,url,subject,body,meta")
+            // Signed out (or into another account) while it loaded: these belong to the old one.
+            guard token == asked else { return }
+            // Who these are for, before any banner goes out for them.
+            if userID == nil { await loadMe() }
+            guard token == asked else { return }
             notes = try JSONDecoder().decode(Response.self, from: data).notes
-            Alerts.shared.announce(notes)
+            // Built pages last until the next refresh, so edits and new replies show up and the
+            // cache doesn't grow for the life of the app. An open page stays as it is.
+            clearPages()
+            Alerts.shared.announce(notes, account: userID)
             updatedAt = .now
             error = nil
-            if mentionTerms.isEmpty { await loadMe() }
         } catch {
-            self.error = friendly(error)
+            // An old account's failure isn't news for the one signed in now.
+            if token == asked { self.error = friendly(error) }
         }
     }
 
     private func loadMe() async {
-        struct Me: Decodable { let username: String; let display_name: String }
-        guard let data = try? await request("me?fields=username,display_name"),
-              let me = try? JSONDecoder().decode(Me.self, from: data) else { return }
+        struct Me: Decodable { let ID: Int; let username: String; let display_name: String }
+        let asked = token
+        guard let data = try? await request("me?fields=ID,username,display_name"),
+              let me = try? JSONDecoder().decode(Me.self, from: data), token == asked else { return }
+        userID = me.ID
         var terms = ["@" + me.username, me.display_name]
         if let first = me.display_name.split(separator: " ").first, first.count > 2 { terms.append(String(first)) }
         mentionTerms = terms
@@ -182,8 +221,16 @@ final class Store: ObservableObject {
     func markUnread(_ note: Note) {
         guard !note.isUnread, let i = notes.firstIndex(where: { $0.id == note.id }) else { return }
         notes[i].read = 0
-        let body = try? JSONSerialization.data(withJSONObject: ["counts": ["\(note.id)": -1]])
-        Task { _ = try? await request("notifications/read", method: "POST", body: body) }
+        Task {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: ["counts": ["\(note.id)": -1]])
+                _ = try await request("notifications/read", method: "POST", body: body)
+            } catch {
+                // Put the dot back as it was, and say so, rather than let the next refresh undo it unexplained.
+                if let j = notes.firstIndex(where: { $0.id == note.id }) { notes[j].read = 1 }
+                self.error = "Couldn’t mark it as unread. " + friendly(error)
+            }
+        }
     }
 
     func markAllRead() async {
@@ -194,9 +241,15 @@ final class Store: ObservableObject {
     private func markRead(_ ids: [Int]) async {
         guard !ids.isEmpty else { return }
         for i in notes.indices where ids.contains(notes[i].id) { notes[i].read = 1 }
-        let counts = Dictionary(uniqueKeysWithValues: ids.map { ("\($0)", 1) })
-        let body = try? JSONSerialization.data(withJSONObject: ["counts": counts])
-        _ = try? await request("notifications/read", method: "POST", body: body)
+        do {
+            let counts = Dictionary(uniqueKeysWithValues: ids.map { ("\($0)", 1) })
+            let body = try JSONSerialization.data(withJSONObject: ["counts": counts])
+            _ = try await request("notifications/read", method: "POST", body: body)
+        } catch {
+            // Put the dots back and say so, rather than let the next refresh bring them back unexplained.
+            for i in notes.indices where ids.contains(notes[i].id) { notes[i].read = 0 }
+            self.error = (ids.count == 1 ? "Couldn’t mark it as read. " : "Couldn’t mark them as read. ") + friendly(error)
+        }
     }
 
     // MARK: Reader
@@ -204,8 +257,9 @@ final class Store: ObservableObject {
     /// Full HTML page for the reader, fetched from the post/comment the note points at.
     func page(for note: Note) async -> String {
         if let cached = pages[note.id] { return cached }
+        let generation = pagesGeneration
         let html = await buildPage(for: note)
-        pages[note.id] = html
+        if generation == pagesGeneration { pages[note.id] = html }
         return html
     }
 
@@ -253,14 +307,17 @@ final class Store: ObservableObject {
            let data = try? await request("sites/\(site)/comments/\(comment)?fields=content,date,URL,author,post,parent"),
            let c = try? JSONDecoder().decode(Comment.self, from: data) {
             let postID = ids?.post ?? c.post?.ID
-            let post = await postID.asyncMap { id in
-                (try? await request("sites/\(site)/posts/\(id)?fields=title,excerpt,content,date,URL,author"))
+            // Both are extras around the comment: if either fails, the page shows the comment without it.
+            var post: Post?
+            if let id = postID {
+                post = (try? await request("sites/\(site)/posts/\(id)?fields=title,excerpt,content,date,URL,author"))
                     .flatMap { try? JSONDecoder().decode(Post.self, from: $0) }
-            } ?? nil
-            let parent = await c.parentID.asyncMap { id in
-                (try? await request("sites/\(site)/comments/\(id)?fields=content,date,author"))
+            }
+            var parent: Comment?
+            if let id = c.parentID {
+                parent = (try? await request("sites/\(site)/comments/\(id)?fields=content,date,author"))
                     .flatMap { try? JSONDecoder().decode(Comment.self, from: $0) }
-            } ?? nil
+            }
             let speaker = { (x: Comment) in
                 ReaderPage.Speaker(name: x.author?.name, avatar: x.author?.avatar_URL, date: x.date, html: x.content ?? "")
             }
@@ -298,7 +355,8 @@ final class Store: ObservableObject {
         let base = version.hasPrefix("wpcom/") ? version : "rest/\(version)"
         var req = URLRequest(url: URL(string: "https://public-api.wordpress.com/\(base)/\(path)")!)
         req.httpMethod = method
-        req.setValue("Bearer \(token ?? "")", forHTTPHeaderField: "Authorization")
+        let sent = token
+        req.setValue("Bearer \(sent ?? "")", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -309,7 +367,7 @@ final class Store: ObservableObject {
         if let http = response as? HTTPURLResponse, [400, 401].contains(http.statusCode),
            let err = try? JSONDecoder().decode([String: String].self, from: data)["error"],
            err == "invalid_token" || http.statusCode == 401 {
-            expireSession()
+            if Self.failureEndsSession(sent: sent, current: token) { expireSession() }
             throw OAuthError.denied("Your WordPress.com session expired.")
         }
         // Reads fall back on empty results; writes need to say what went wrong.
@@ -321,16 +379,17 @@ final class Store: ObservableObject {
     }
 }
 
+extension Store {
+    /// Only if it's still the token that failed: a slow answer for an account that has since
+    /// signed out must not sign out the one that replaced it.
+    nonisolated static func failureEndsSession(sent: String?, current: String?) -> Bool {
+        sent != nil && sent == current
+    }
+}
+
 struct APIError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
-}
-
-private extension Optional {
-    func asyncMap<T>(_ transform: (Wrapped) async -> T) async -> T? {
-        guard let self else { return nil }
-        return await transform(self)
-    }
 }
 
 /// An error as a person would put it, for the list's error banner.

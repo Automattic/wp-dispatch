@@ -17,6 +17,14 @@ struct Reminder: Codable, Identifiable, Equatable {
     static func id(post: ReaderPost) -> String { "p\(post.id)" }
 
     static func == (a: Reminder, b: Reminder) -> Bool { a.id == b.id && a.due == b.due }
+
+    /// Leads with the post when there is one ("Design crit" / "Theo mentioned you"), so the
+    /// title doesn't end on a dangling "on".
+    static func titles(for note: Note) -> (title: String, subtitle: String?) {
+        var what = [note.actor, note.action].compactMap { $0 }.joined(separator: " ")
+        for tail in [" on", " to"] where note.target != nil && what.hasSuffix(tail) { what.removeLast(tail.count) }
+        return (note.target ?? what, note.target == nil ? nil : what)
+    }
 }
 
 @MainActor
@@ -36,9 +44,9 @@ final class Reminders: ObservableObject {
     func reminder(_ id: String) -> Reminder? { all.first { $0.id == id } }
 
     func remind(_ note: Note, at due: Date) {
-        add(Reminder(id: Reminder.id(note: note), due: due,
-                     title: [note.actor, note.action].compactMap { $0 }.joined(separator: " "),
-                     subtitle: note.target, noteID: note.id, post: nil, url: note.url))
+        let (title, subtitle) = Reminder.titles(for: note)
+        add(Reminder(id: Reminder.id(note: note), due: due, title: title, subtitle: subtitle,
+                     noteID: note.id, post: nil, url: note.url))
     }
 
     func remind(_ post: ReaderPost, at due: Date) {
@@ -71,6 +79,8 @@ final class Reminders: ObservableObject {
 
     private func save() {
         guard !Demo.isOn, let data = try? JSONEncoder().encode(all) else { return }
+        // Safe to drop: the reminder is already scheduled with macOS and fires either way. The file
+        // only fills the Later list after a relaunch.
         try? data.write(to: Self.file, options: .atomic)
     }
 

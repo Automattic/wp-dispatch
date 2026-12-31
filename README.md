@@ -31,10 +31,10 @@ Requires macOS 14+ and Swift 5.10+ (Xcode or the Command Line Tools).
 open ~/Applications/Dispatch.app
 ```
 
-To ship an update to everyone who has it installed:
+To ship an update to everyone who has it installed, bump the version, build it signed on Buildkite, then release its zip (steps in [docs/releasing.md](docs/releasing.md)):
 
 ```bash
-./release.sh 0.2.0
+./release.sh 0.7.0 ~/Downloads/Dispatch.zip --dry-run
 ```
 
 ## Docs
@@ -53,7 +53,7 @@ To ship an update to everyone who has it installed:
 Package.swift          SwiftPM manifest: one executable target (DispatchApp) plus Sparkle
 Info.plist             Bundle info, version, Sparkle feed URL and public key
 build.sh               Builds, embeds and signs Dispatch.app (--install puts it in ~/Applications)
-release.sh             Versions, builds, signs and publishes an update
+release.sh             Bumps the version, then signs and publishes a notarized Buildkite zip as an update
 Sources/DispatchApp/   The app (see docs/architecture.md)
 site/                  The website (with an interactive demo, sim.js) and update feed, published to Spacefast
 docs/                  Everything else worth knowing
@@ -63,7 +63,10 @@ docs/                  Everything else worth knowing
 |---|---|
 | `main.swift`, `App.swift` | Plain AppKit entry point and startup. |
 | `PanelController.swift` | Status item, attached panel, detached window, sizing, animations, keyboard. |
-| `Views.swift` | All SwiftUI views. |
+| `RootView.swift`, `ListPane.swift`, `Lists.swift`, `Rows.swift` | The panel's layout, the list pane's tabs and filters, the lists, their rows. |
+| `DetailPane.swift`, `Comments.swift` | The reader pane and its comments drawer. |
+| `Later.swift`, `Introduction.swift`, `KeyboardHelp.swift`, `Setup.swift` | Later, the first-run tour, Keyboard Shortcuts, the sign-in screen. |
+| `Controls.swift`, `Text.swift` | Shared controls (pills, like star, resize handles) and text helpers. |
 | `Store.swift` | Sign-in state, notifications, REST helper, session expiry. |
 | `ReaderStore.swift` | Reader feeds, post likes, saves, x-posts, comments. |
 | `Reader.swift` | Reader HTML template, `WKWebView` wrapper, W logo. |
