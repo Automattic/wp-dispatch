@@ -499,3 +499,26 @@
 .sim-story.lead .sim-follow { top: 12px; right: 12px; bottom: auto; }
 .sim-story:not(.lead) .sim-follow { top: 50%; bottom: auto; margin-top: -11px; right: 60px; }
 .sim-story:hover .sim-follow { opacity: 1; }
+
+/* Touch screens have no hover: Follow is always there, and Play gets a finger-sized target without growing. */
+@media (hover: none) {
+  .sim-story .sim-follow { opacity: 1; }
+  .sim-play { position: relative; }
+  .sim-play::before { content: ""; position: absolute; inset: -7px; }
+}
+
+/* Phones (stages under 560px, .phone from fit() in sim.js): the camera holds one list-sized frame, so the
+   reader is as wide as the list and opens in its place, like a push on iPhone. Popped out, the window sits
+   mid-desk above the Dock. Everything that opens on the desk stays inside that frame. */
+.sim.phone .sim-panel.wide { width: 761px; }
+.sim.phone .sim-panel:not(.window) .sim-detail { width: 380px; }
+.sim.phone .sim-panel.window { right: 286px; width: 428px; }
+.sim.phone .sim-panel.window.wide { width: 809px; }
+.sim.phone .sim-banner { right: 40px; }
+.sim.phone .sim-key { bottom: 106px; }
+.sim.phone .sim-win { top: 40px; width: 370px; margin-left: -185px; }
+.sim.phone .sim-keys { left: auto; width: min(100%, 428px); } /* over the part of the panel in shot */
+.sim.phone .sim-byline { flex-wrap: wrap; row-gap: 2px; white-space: nowrap; }
+.sim.phone .sim-panel.window:not(.wide) .sim-detail { visibility: hidden; } /* its empty state would show past the window's edge */
+.sim.phone .sim-switcher { transform: translate(-50%, -50%) scale(.84); } /* ⌘-Tab, small enough to stay in shot */
+.sim.phone .sim-switcher.show { transform: translate(-50%, -50%) scale(.88); }
