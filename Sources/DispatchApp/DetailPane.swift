@@ -5,6 +5,14 @@ import SwiftUI
 struct DetailPane: View {
     @EnvironmentObject var reader: ReaderStore
     @EnvironmentObject var c: PanelController
+    /// The open notification's post, looked up so it can be liked and saved like a Reader post.
+    @State private var notePost: ReaderPost?
+
+    /// The post a notification is about (a mention, a comment, a like on it); nil for follows and the like.
+    private var notePostKey: String? {
+        guard c.section == .notifications, let t = c.commentTarget else { return nil }
+        return "\(t.site)-\(t.post)"
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,7 +20,11 @@ struct DetailPane: View {
                 if c.mode == .attached {
                     IconButton("xmark", help: "Close reader (esc)") { c.closeDetail() }.driftTag("detail.close")
                 }
-                if c.section == .reader, let post = c.selectedPost {
+                if c.section == .browse, c.siteReturn != nil, c.selectedPostID != nil {
+                    IconButton("chevron.left", help: "Back to \(c.siteReturn?.name ?? "the site") (esc)") { c.backToSite() }
+                        .driftTag("detail.back")
+                }
+                if let post = c.showsPostDetail ? c.selectedPost : notePost {
                     if reader.canLike(post) {
                         LikeButton(state: reader.likeState(post)) { Task { await reader.toggleLike(post) } }
                             .driftTag("detail.like")
@@ -24,7 +36,7 @@ struct DetailPane: View {
                                tint: reader.isSaved(post) ? .accentColor : nil) { reader.toggleSave(post) }
                         .driftTag("detail.save")
                 }
-                if c.section == .reader, let post = c.selectedPost {
+                if c.showsPostDetail, let post = c.selectedPost {
                     RemindMenu(id: Reminder.id(post: post)) { Reminders.shared.remind(post, at: $0) }
                 } else if c.section == .notifications, let note = c.selectedNote {
                     RemindMenu(id: Reminder.id(note: note)) { Reminders.shared.remind(note, at: $0) }
@@ -51,18 +63,23 @@ struct DetailPane: View {
             .padding(.horizontal, 12)
             .frame(height: 48)
             .background(WindowDragArea { c.dragWindow(with: $0) })
+            .task(id: notePostKey) {
+                notePost = nil
+                guard notePostKey != nil, let t = c.commentTarget else { return }
+                notePost = await reader.post(site: t.site, post: t.post)
+            }
 
             Divider().opacity(0.6)
 
             Group {
                 if c.section == .notifications, let note = c.selectedNote {
                     WebContent(id: "n\(note.id)", baseURL: note.url) { await c.store.page(for: note) }
-                } else if c.section == .reader, let post = c.selectedPost {
+                } else if c.showsPostDetail, let post = c.selectedPost {
                     WebContent(id: post.id, baseURL: post.URL) { await reader.page(for: post) }
-                } else if c.section == .reader, let site = c.sitePage {
+                } else if let site = c.sitePage {
                     SitePage(candidate: site).id(site.id)
                 } else {
-                    ReaderPlaceholder(reader: c.section == .reader)
+                    ReaderPlaceholder(reader: c.showsPosts)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

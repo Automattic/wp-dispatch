@@ -97,9 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("Actual Size", #selector(zoomReset), "0", target: self),
         ]))
         main.addItem(menu("Go", [
-            item("Notifications", #selector(goNotifications), "1", target: self),
-            item("Reader", #selector(goReader), "2", target: self),
-            item("Later", #selector(goLater), "3", target: self),
+            item("Notifications", #selector(goPlace(_:)), "1", target: self),
+            item("Reader", #selector(goPlace(_:)), "2", target: self),
+            item("Browse", #selector(goPlace(_:)), "3", target: self),
+            item("Saved", #selector(goPlace(_:)), "4", target: self),
+            item("Later", #selector(goPlace(_:)), "5", target: self),
             .separator(),
             item("Keyboard Shortcuts", #selector(showKeys), "/", [.command], target: self),
         ]))
@@ -119,9 +121,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleLogin() { controller?.opensAtLogin.toggle() }
     @objc private func toggleOpensAsWindow() { controller?.opensAsWindow.toggle() }
     @objc private func putBack() { controller?.attach() }
-    @objc private func goNotifications() { controller?.switchSection(.notifications) }
-    @objc private func goReader() { controller?.switchSection(.reader) }
-    @objc private func goLater() { controller?.switchSection(.later) }
+    /// Go → a place, by its ⌘ number (the rail's order).
+    @objc private func goPlace(_ sender: NSMenuItem) { Int(sender.keyEquivalent).map { controller?.switchSection(number: $0) } }
     @objc private func showKeys() { controller?.showingKeys = true }
     @objc private func refresh() { Task { await controller?.refreshCurrent() } }
     @objc private func zoomIn() { controller?.zoom(1) }

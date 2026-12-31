@@ -197,7 +197,9 @@ enum ReaderPage {
     article [class*="-font-size"] { font-size:inherit !important; }
     a { color:var(--link); text-decoration:none; }
     a:hover { text-decoration:underline; }
-    img, video, iframe { max-width:100%; height:auto; border-radius:6px; }
+    img, video { max-width:100%; height:auto; border-radius:6px; }
+    /* `height:auto` squashes an iframe to a default height, so embeds keep their own shape (see the script). */
+    iframe { max-width:100%; border:0; border-radius:6px; }
     figure { margin:1em 0; }
     figcaption { font-size:11.5px; color:var(--muted); margin-top:4px; }
     blockquote { margin:1em 0; padding:2px 0 2px 12px; border-left:3px solid var(--faint); color:var(--muted); }
@@ -247,6 +249,19 @@ enum ReaderPage {
     for (const img of document.querySelectorAll('img.avatar, img.av, .liker img')) {
       const gone = () => img.classList.contains('av') ? img.replaceWith(Object.assign(document.createElement('span'), { className: 'av' })) : img.remove();
       if (img.complete && !img.naturalWidth) gone(); else img.addEventListener('error', gone);
+    }
+
+    // Embeds (YouTube, Vimeo and the like) come with a fixed width and height. Narrowed to fit the
+    // reader, they'd keep the height and lose the bottom, so make them full width at their own shape.
+    for (const f of document.querySelectorAll('article iframe')) {
+      const px = a => /%/.test(f.getAttribute(a) || '') ? 0 : parseFloat(f.getAttribute(a));
+      const w = px('width'), h = px('height');
+      const video = /youtube|youtu\\.be|vimeo|videopress|dailymotion|loom|wistia/i.test(f.src || '');
+      const ratio = w > 0 && h > 0 ? w / h : video ? 16 / 9 : 0;
+      if (!ratio) continue;
+      f.style.width = '100%';
+      f.style.height = 'auto';
+      f.style.aspectRatio = String(ratio);
     }
 
     const content = document.getElementById('content');

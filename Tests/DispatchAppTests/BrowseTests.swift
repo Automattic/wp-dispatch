@@ -212,7 +212,7 @@ final class BrowseTests: XCTestCase {
         await browse.load(subs)
         XCTAssertEqual(browse.picks, [])
         XCTAssertEqual(browse.failed, [.picks, .recommended, .topics])
-        XCTAssertFalse(api.calls.contains { $0.path.hasPrefix("freshly-pressed") })
+        XCTAssertEqual(browse.recommended, [])
 
         api.failing = []
         await browse.load(subs, force: true) // Try Again
@@ -228,5 +228,130 @@ final class BrowseTests: XCTestCase {
         api.during["freshly-pressed"] = { browse.reset() }
         await browse.load(subs)
         XCTAssertNil(browse.picks, "an answer for the account that signed out isn't shown")
+    }
+
+    private func fullAPI() -> FakeAPI {
+        let api = FakeAPI()
+        api.answers["read/following/mine"] = followingZeldman
+        api.answers["freshly-pressed"] = picksJSON
+        api.answers["read/recommendations/sites"] = recommendedJSON
+        api.answers["read/tags/photography/cards"] = topicJSON
+        api.answers["read/tags"] = #"{"tags":[]}"#
+        api.answers["read/interests"] = #"{"interests":[{"title":"Photography","slug":"photography"}]}"#
+        return api
+    }
+
+    private func tempCache() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("browse-test-\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testEachSectionShowsWithoutWaitingForTheSlowOnes() async {
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        var whilePicksLoad: [String]?
+        var topicWhilePicksLoad: [String]?
+        api.during["freshly-pressed"] = { // Editor's picks is the slow one
+            try? await Task.sleep(for: .milliseconds(200))
+            whilePicksLoad = browse.recommended?.map(\.name)
+            topicWhilePicksLoad = browse.topicSites["photography"]?.map(\.name)
+        }
+        await browse.load(subs)
+        XCTAssertEqual(whilePicksLoad, ["Filosofa's Word", "conradbrunstrom"])
+        XCTAssertEqual(topicWhilePicksLoad, ["Tim Jeffers Photography"])
+        XCTAssertEqual(browse.picks?.count, 2)
+    }
+
+    func testReopeningShowsTheLastListsAtOnceThenNewOnes() async {
+        let cache = tempCache()
+        let first = fullAPI()
+        await BrowseStore(send: { try await first.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 }).load(first.store())
+
+        // A relaunch: new stores, and Editor's picks is slow to answer.
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 })
+        var shownBeforeAnyAnswer: [String]?
+        var topicBeforeAnyAnswer: [String]?
+        api.during["read/following/mine"] = {
+            shownBeforeAnyAnswer = browse.picks?.map(\.name)
+            topicBeforeAnyAnswer = browse.topicSites[browse.topic?.slug ?? ""]?.map(\.name)
+        }
+        api.failing = ["freshly-pressed"]
+        await browse.load(subs)
+        XCTAssertEqual(shownBeforeAnyAnswer, ["Ephemeral New York", "bluejayblog"])
+        XCTAssertEqual(topicBeforeAnyAnswer, ["Tim Jeffers Photography"])
+        XCTAssertEqual(browse.picks?.count, 2, "a list that fails to refresh keeps the one showing")
+        XCTAssertFalse(browse.failed.contains(.picks))
+    }
+
+    func testSignOutRemovesTheListsFromDisk() async {
+        let cache = tempCache()
+        let api = fullAPI()
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 })
+        await browse.load(api.store())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cache.path))
+        browse.reset()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+    }
+
+    func testTheCacheIsInTheAppsOwnCachesFolder() {
+        XCTAssertTrue(BrowseStore.defaultCacheURL.path.contains("/Library/Caches/"))
+        XCTAssertFalse(BrowseStore.defaultCacheURL.path.contains("Application Support"))
+    }
+
+    func testAnotherAccountNeverSeesTheLastOnesListsFromDisk() async {
+        let cache = tempCache()
+        let first = fullAPI()
+        await BrowseStore(send: { try await first.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 }).load(first.store())
+
+        let api = fullAPI()
+        api.answers["freshly-pressed"] = #"{"posts":[]}"#
+        for (name, owner) in [("another account", 8 as Int?), ("an account not known yet", nil)] {
+            let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache, owner: { owner })
+            var shown: [SiteCandidate]?
+            api.during["read/following/mine"] = { shown = browse.picks }
+            await browse.load(api.store())
+            XCTAssertNil(shown, name)
+            XCTAssertEqual(browse.picks, [], name)
+        }
+    }
+
+    func testACachedTopicThatIsNoLongerOfferedMovesToTheFirstOne() async {
+        let cache = tempCache()
+        let first = fullAPI()
+        await BrowseStore(send: { try await first.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 }).load(first.store())
+
+        let api = fullAPI()
+        api.answers["read/interests"] = #"{"interests":[{"title":"Food","slug":"food"}]}"#
+        api.answers["read/tags/food/cards"] = topicJSON
+        let browse = BrowseStore(send: { try await api.send($0, $1, $2, $3) }, cacheURL: cache, owner: { 7 })
+        await browse.load(api.store())
+        XCTAssertEqual(browse.topic?.slug, "food")
+        XCTAssertEqual(browse.topicSites["food"]?.count, 1)
+        XCTAssertFalse(browse.failed.contains(.topic))
+    }
+
+    func testCancellingARefreshKeepsTheListsShowing() async {
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        await browse.load(subs)
+        let task = Task { await browse.load(subs, force: true) }
+        task.cancel()
+        await task.value
+        XCTAssertEqual(browse.picks?.count, 2, "a refresh cancelled before it starts clears nothing")
+    }
+
+    func testTheFullPicksAreNotReplacedByTheFirstTen() async {
+        let api = fullAPI()
+        let subs = api.store()
+        let browse = BrowseStore { try await api.send($0, $1, $2, $3) }
+        api.during["freshly-pressed?number=10"] = { try? await Task.sleep(for: .milliseconds(150)) } // the 10 answer last
+        api.answers["freshly-pressed?number=10"] = #"{"posts":[]}"#
+        await browse.load(subs)
+        XCTAssertEqual(browse.picks?.count, 2)
     }
 }

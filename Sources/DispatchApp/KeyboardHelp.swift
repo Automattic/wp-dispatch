@@ -8,10 +8,10 @@ struct KeyboardHelp: View {
 
     private let groups: [(String, [(keys: [String], what: String)])] = [
         ("Lists", [
-            (["←", "→"], "Previous or next list, across sections"),
-            (["⇧←", "⇧→"], "Previous or next section"),
-            (["⌘1", "⌘2", "⌘3"], "Notifications, Reader, Later"),
-            (["⇥", "⇧⇥"], "Next or previous section"),
+            (["←", "→"], "Previous or next list, across places"),
+            (["⇧←", "⇧→"], "Previous or next place"),
+            (["⌘1", "…", "⌘5"], "Notifications, Reader, Browse, Saved, Later"),
+            (["⇥", "⇧⇥"], "Next or previous place"),
             (["↑", "↓"], "Move through the list (or j, k)"),
             (["⌘↑"], "Back to the top"),
             (["⌘R"], "Refresh"),

@@ -2,35 +2,6 @@ import SwiftUI
 
 // MARK: - Later
 
-/// The Later tab. Its badge counts reminders that are due.
-struct LaterTab: View {
-    @EnvironmentObject var c: PanelController
-    @ObservedObject private var reminders = Reminders.shared
-
-    var body: some View {
-        // Due ones re-count each minute.
-        TimelineView(.everyMinute) { context in
-            SectionTab("Later", badge: reminders.all.filter { $0.due <= context.date }.count, on: c.section == .later) {
-                c.switchSection(.later)
-            }
-        }
-    }
-}
-
-struct LaterFilters: View {
-    @ObservedObject private var reminders = Reminders.shared
-
-    var body: some View {
-        HStack {
-            Text(reminders.all.isEmpty ? "No reminders" : reminders.all.count == 1 ? "1 reminder, soonest first" : "\(reminders.all.count) reminders, soonest first")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            Spacer()
-        }
-    }
-}
-
 /// Every reminder, notifications and posts together, soonest first. Clicking opens the item where
 /// it lives; it stays here until you mark it done.
 struct LaterList: View {

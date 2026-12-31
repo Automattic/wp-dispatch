@@ -393,8 +393,7 @@ enum DemoRender {
         case "signin": c.store.signOut() // last: the demo can't sign back in
         case "caught-up": c.unreadOnly = true; c.store.notes.indices.forEach { c.store.notes[$0].read = 1 }
         case "saved-empty":
-            c.switchSection(.reader)
-            c.reader.show(.saved)
+            c.switchSection(.saved)
             await c.reader.refresh()
         case "error": c.store.error = friendly(URLError(.notConnectedToInternet))
         case "reply-open": if let n = notes.first(where: { $0.id == 4 }) { c.select(n) }

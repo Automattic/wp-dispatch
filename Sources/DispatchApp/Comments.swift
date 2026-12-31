@@ -47,12 +47,17 @@ struct CommentsDrawer: View {
             }
         }
         .onChange(of: c.replyRequest) { _, _ in replyFromKeyboard() }
-        .onDisappear { if !draftKey.isEmpty { reader.drafts[draftKey] = draft.isEmpty ? nil : draft } }
+        .onDisappear {
+            guard !draftKey.isEmpty else { return }
+            reader.drafts[draftKey] = draft.isEmpty ? nil : draft
+            reader.replyTargets[draftKey] = draft.isEmpty ? nil : replyTo
+        }
         .task(id: key) {
             // First time: slide up and pop the bubbles in. After that, just swap threads.
             guard comments != nil else {
                 draftKey = key
                 draft = reader.drafts[key] ?? ""
+                replyTo = draft.isEmpty ? nil : reader.replyTargets[key]
                 let loaded = await reader.comments(site: site, post: post)
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { comments = loaded }
                 try? await Task.sleep(for: .milliseconds(60))
@@ -60,10 +65,11 @@ struct CommentsDrawer: View {
                 await refresh()
                 return
             }
-            replyTo = nil
             reader.drafts[draftKey] = draft.isEmpty ? nil : draft
+            reader.replyTargets[draftKey] = draft.isEmpty ? nil : replyTo
             draftKey = key
             draft = reader.drafts[key] ?? ""
+            replyTo = draft.isEmpty ? nil : reader.replyTargets[key]
             sendError = nil
             focus = nil
             if let cached = reader.cachedComments(site: site, post: post) {
@@ -149,6 +155,7 @@ struct CommentsDrawer: View {
                 focus = new.id
                 draft = ""
                 reader.drafts[key] = nil
+                reader.replyTargets[key] = nil
                 replyTo = nil
             } catch {
                 sendError = error.localizedDescription
