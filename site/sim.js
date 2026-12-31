@@ -182,7 +182,6 @@
               <div class="sim-rows"><div class="sim-rows-inner"></div></div>
             </div>
           </div>
-          <div class="sim-handle" data-drift="grip"></div>
           <div class="sim-keys" data-a="keysHelp"><div class="card">
           <b>Keyboard Shortcuts</b>
           <div class="cols">${[

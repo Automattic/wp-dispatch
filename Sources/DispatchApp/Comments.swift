@@ -243,7 +243,7 @@ struct CommentsDrawer: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, 18) // clears the panel's resize handle
+        .padding(.bottom, 12)
     }
 
     private func header(_ count: Int) -> some View {

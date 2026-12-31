@@ -275,6 +275,7 @@ final class PanelController: NSObject, ObservableObject, NSWindowDelegate {
             .environmentObject(subs).environmentObject(browse).environmentObject(self)))
         subs.onChange = { [weak reader] in reader?.followsChanged() }
         reader.onSitesRefresh = { [weak subs] in Task { await subs?.load() } }
+        reader.sitePosts = { [weak subs] id, isFeed in await subs?.sitePosts(id, isFeed: isFeed) }
         hosting.sizingOptions = []
 
         panel.isOpaque = false

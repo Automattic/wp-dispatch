@@ -195,7 +195,9 @@ struct PostRow: View {
         }
         .contextMenu {
             Button(reader.isSeen(post) ? "Mark as Unread" : "Mark as Read") { reader.setSeen(post, !reader.isSeen(post)) }
-            Button(reader.isSaved(post) ? "Remove from Saved" : "Save Post") { reader.toggleSave(post) }
+            if !post.fromSiteFeed {
+                Button(reader.isSaved(post) ? "Remove from Saved" : "Save Post") { reader.toggleSave(post) }
+            }
             RemindItems(id: Reminder.id(post: post)) { Reminders.shared.remind(post, at: $0) }
             if reader.canLike(post) {
                 Button(reader.likeState(post)?.liked == true ? "Unlike Post" : "Like Post") {
@@ -203,7 +205,9 @@ struct PostRow: View {
                 }
             }
             // Through the controller, so from Saved it opens in the Reader, with Back.
-            Button("Show Only \(site)") { c.openSite(post.site_ID, isFeed: post.isExternal, name: site) }
+            if post.site_ID != 0 { // a feed WordPress.com has no ID for yet has nothing to open
+                Button("Show Only \(site)") { c.openSite(post.site_ID, isFeed: post.isExternal, name: site) }
+            }
             Divider()
             Button("Open in Browser") {
                 if let s = post.URL, let url = URL(string: s) { openLink(url) }

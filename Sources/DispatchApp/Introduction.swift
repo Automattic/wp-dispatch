@@ -57,7 +57,7 @@ struct Introduction: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 13)
-            .padding(.bottom, c.mode == .attached ? 20 : 12) // clears the resize grip
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.accentColor.opacity(0.07))
             .overlay(alignment: .top) { Divider() }

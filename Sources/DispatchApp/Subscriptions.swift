@@ -6,7 +6,8 @@ import Foundation
 // three ways to manage them (a Following list, a Sites tab, the ⌘N palette); ⋯ → Subscriptions picks one.
 //
 // - `GET rest/v1.2/read/following/mine`: what you follow, with each site's notify and email settings.
-// - `GET rest/v1.1/read/feed?url=`: an address to a feed. Works for any site, WordPress or not.
+// - `GET rest/v1.1/read/feed?url=`: an address to a feed. Works for any site, WordPress or not. A feed it
+//   hasn't read yet has an empty `feed_ID` but a `subscribe_URL`, which can still be followed.
 // - `GET rest/v1.1/read/feed?q=`: by name. Finds WordPress.com sites well and other sites badly
 //   (it doesn't find Daring Fireball), so the address is the main way in.
 // - `GET rest/v1.1/read/feed/{id}`: a feed's name, description, followers and whether you follow it.
@@ -184,9 +185,13 @@ final class SubscriptionStore: ObservableObject {
     var byNewest: [Subscription] { subs.sorted { ($0.lastUpdated ?? .distantPast) > ($1.lastUpdated ?? .distantPast) } }
 
     func subscription(for c: SiteCandidate) -> Subscription? {
-        subs.first { s in
-            (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID)
-                || (s.url == c.followURL)
+        // IDs first: an address match must never win over another subscription's ID match.
+        subs.first { s in (c.blogID != nil && s.blogID == c.blogID) || (c.feedID != nil && s.feedID == c.feedID) }
+        ?? subs.first { s in
+            Self.sameAddress(s.url, c.followURL)
+                // Found by its feed before WordPress.com had IDs for it; the list may keep the site's address.
+                || (c.blogID == nil && c.feedID == nil && !c.siteURL.isEmpty && Self.isMainFeed(c.followURL)
+                    && Self.sameAddress(s.url, c.siteURL))
         }
     }
 
@@ -252,10 +257,23 @@ final class SubscriptionStore: ObservableObject {
         // Offline or cancelled isn't an answer: only remember "no feed" when WordPress.com said so.
         guard let data = try? await send("read/feed?url=\(query)", "v1.1", "GET", nil),
               !Task.isCancelled, account == self.account else { return nil }
-        guard let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first,
-              let feedID = first.feed_ID.flatMap(Int.init) else {
+        guard let first = (try? JSONDecoder().decode(Found.self, from: data))?.feeds?.first else {
             lookups[url] = .some(nil)
             return nil
+        }
+        guard let feedID = first.feed_ID.flatMap(Int.init), feedID > 0 else {
+            // A real feed WordPress.com hasn't read yet (or a site whose own API is off, like a broken
+            // Jetpack connection): no feed ID, but a feed address. Its Reader follows that address, and
+            // WordPress.com makes the feed then. Addresses with no feed are `no_such_feed`, not this.
+            guard let feedURL = first.subscribe_URL, !feedURL.isEmpty else {
+                lookups[url] = .some(nil)
+                return nil
+            }
+            var c = SiteCandidate(name: Subscription.host(feedURL), siteURL: Self.siteRoot(feedURL) ?? url, followURL: feedURL)
+            c.latest = await latest(c)
+            if let name = c.latest.first?.site_name?.plainText, !name.isEmpty { c.name = name }
+            if account == self.account { lookups[url] = c }
+            return c
         }
         var c = await feed(feedID) ?? SiteCandidate(feedID: feedID, name: Subscription.host(url), siteURL: url,
                                                      followURL: first.subscribe_URL ?? url)
@@ -263,6 +281,28 @@ final class SubscriptionStore: ObservableObject {
         c.latest = await latest(c)
         if account == self.account { lookups[url] = c }
         return c
+    }
+
+    /// "https://thedeaddrop.blog/feed/" → "https://thedeaddrop.blog/".
+    nonisolated static func siteRoot(_ address: String) -> String? {
+        guard let u = URL(string: address), let scheme = u.scheme, let host = u.host else { return nil }
+        return "\(scheme)://\(host)/"
+    }
+
+    /// The same address however it's written: "https://Site.blog/feed/" and "http://www.site.blog/feed" match.
+    /// Only the scheme and host are case-blind; the path and query are kept as written.
+    nonisolated static func sameAddress(_ a: String, _ b: String) -> Bool {
+        func key(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespaces)
+            if let r = t.range(of: "://") { t = String(t[r.upperBound...]) }
+            let end = t.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? t.endIndex
+            var host = t[..<end].lowercased()
+            if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
+            var rest = String(t[end...])
+            while rest.hasSuffix("/") { rest.removeLast() }
+            return host + rest
+        }
+        return key(a) == key(b)
     }
 
     /// A feed's card: name, address, description, followers, and its image when WordPress.com has one.
@@ -298,8 +338,31 @@ final class SubscriptionStore: ObservableObject {
         struct Response: Decodable { let posts: [ReaderPost] }
         let path = c.blogID.map { "read/sites/\($0)/posts?number=\(number)" }
             ?? c.feedID.map { "read/feed/\($0)/posts?number=\(number)" }
-        guard let path, let data = try? await send(path, "v1.2", "GET", nil) else { return [] }
-        return (try? JSONDecoder().decode(Response.self, from: data))?.posts ?? []
+        if let path, let data = try? await send(path, "v1.2", "GET", nil),
+           let posts = (try? JSONDecoder().decode(Response.self, from: data))?.posts, !posts.isEmpty {
+            return posts
+        }
+        // WordPress.com has none: its API for the site is off, or it hasn't read the feed yet.
+        let address = c.followURL.isEmpty ? c.siteURL : c.followURL
+        return await readFeed(SiteFeed.Source(address: address, feedID: c.feedID ?? 0, name: c.name == c.host ? nil : c.name,
+                                              icon: icon(c.icon, host: c.host)), number)
+    }
+
+    /// A followed site's posts from its own feed, for the Reader's "Show only" when WordPress.com has none.
+    func sitePosts(_ id: Int, isFeed: Bool) async -> [ReaderPost]? {
+        guard let sub = subs.first(where: { isFeed ? $0.feedID == id : $0.blogID == id }) else { return nil }
+        return await readFeed(SiteFeed.Source(address: sub.url, feedID: sub.feedID ?? 0, name: sub.name == sub.host ? nil : sub.name,
+                                              icon: icon(sub.icon, host: sub.host)), 20)
+    }
+
+    /// Reads a site's own feed. Swapped out in tests, which never touch the network.
+    var readFeed: (_ source: SiteFeed.Source, _ number: Int) async -> [ReaderPost] = { await SiteFeed.posts($0, number: $1) }
+
+    /// "https://site.blog/feed/": a WordPress site's main feed, which stands for the site itself.
+    nonisolated static func isMainFeed(_ address: String) -> Bool {
+        // With a query it's some other feed ("/?feed=comments-rss2").
+        guard let u = URLComponents(string: address), u.query == nil else { return false }
+        return ["", "/", "/feed", "/feed/"].contains(u.path.lowercased())
     }
 
     /// Sites on WordPress.com by name (WordPress.com's own search; it rarely finds other sites).
@@ -340,8 +403,10 @@ final class SubscriptionStore: ObservableObject {
     /// `browse`, `site_page` or `following_list`.
     @discardableResult
     func follow(_ c: SiteCandidate, from: String) async throws -> Subscription {
-        let sub = try await follow(url: c.followURL, fallback: Subscription(blogID: c.blogID, feedID: c.feedID, name: c.name,
+        var sub = try await follow(url: c.followURL, fallback: Subscription(blogID: c.blogID, feedID: c.feedID, name: c.name,
                                                                             url: c.followURL, icon: c.icon))
+        // Followed by its feed address alone: the reload follow(url:) waited for has its IDs.
+        if sub.blogID == nil, sub.feedID == nil, let found = subscription(for: c) { sub = found }
         Telemetry.shared.count(.siteFollowed, from)
         banner = Banner(message: "Following \(sub.name). New posts show up in Following.", undo: .unfollow(sub))
         return sub
@@ -366,7 +431,8 @@ final class SubscriptionStore: ObservableObject {
         subs.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         lookups = [:]
         onChange()
-        Task { await load() } // settings and IDs as WordPress.com stored them
+        // Settings and IDs as WordPress.com stored them. Without IDs there's no way to open it yet, so wait.
+        if sub.blogID == nil, sub.feedID == nil { _ = await load() } else { Task { await load() } }
         return sub
     }
 
