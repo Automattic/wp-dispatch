@@ -17,6 +17,10 @@ enum Screenshots {
             Task { await timeBrowse(controller, into: URL(fileURLWithPath: file)) }
             return
         }
+        if let dir = ProcessInfo.processInfo.environment["DISPATCH_TRY_MAGAZINE"] {
+            Task { await tryMagazine(controller, into: URL(fileURLWithPath: dir)) }
+            return
+        }
         if let dir = ProcessInfo.processInfo.environment["DISPATCH_TRY_RAIL"] {
             Task { await tryRail(controller, into: URL(fileURLWithPath: dir)) }
             return
@@ -220,6 +224,37 @@ extension Screenshots {
             await wait(8)
             c.attach(show: false)
         }
+    }
+
+    /// `DISPATCH_TRY_MAGAZINE=<folder>`: draws Browse's Suggested list from the signed-in account, offscreen,
+    /// light and dark: the panel as it opens, the whole list, and the window with a recommended site open.
+    /// It only looks: nothing is followed. `log.txt` says how many stories have a picture.
+    static func tryMagazine(_ c: PanelController, into dir: URL) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+        let place = c.section
+        await wait(1.5)
+        await c.subs.load()
+        await c.browse.load(c.subs, force: true)
+        let all = (c.browse.picks ?? []) + (c.browse.recommended ?? []) + (c.browse.topic.flatMap { c.browse.topicSites[$0.slug] } ?? [])
+        let stories = all.compactMap { c.browse.story(for: $0) }
+        try? "sites \(all.count), with a story \(stories.count), with a picture \(stories.filter { $0.image != nil }.count), failed \(c.browse.failed)"
+            .write(to: dir.appendingPathComponent("log.txt"), atomically: true, encoding: .utf8)
+        c.switchSection(.browse)
+        c.showBrowse(.suggested)
+        for (look, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let appearance = NSAppearance(named: look)
+            await wait(5) // pictures
+            await c.snapshot(to: dir.appendingPathComponent("panel-\(name).png"), height: 720, appearance: appearance)
+            await c.snapshot(to: dir.appendingPathComponent("panel-all-\(name).png"), height: 3200, appearance: appearance)
+            if let site = c.browse.recommended?.first {
+                c.previewSite(site)
+                await wait(4)
+                await c.snapshot(to: dir.appendingPathComponent("window-\(name).png"), asWindow: true, appearance: appearance)
+                c.closeDetail()
+            }
+        }
+        c.switchSection(place)
     }
 
     /// `DISPATCH_TRY_BROWSE=<folder>`: opens Browse from all three ways to follow on the signed-in account

@@ -121,6 +121,9 @@ struct SiteCandidate: Identifiable, Hashable, Codable {
     var followers: Int?
     var icon: String?
     var latest: [ReaderPost] = []
+    /// The post Browse leads with for this site: the one WordPress.com's editors picked. Other lists' sites
+    /// get their newest post in `BrowseStore.stories` instead.
+    var story: BrowseStory?
 
     var id: String { blogID.map { "b\($0)" } ?? feedID.map { "f\($0)" } ?? followURL }
     var host: String { Subscription.host(siteURL.isEmpty ? followURL : siteURL) }

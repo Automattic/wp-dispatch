@@ -12,6 +12,64 @@ import Foundation
 //   (`GET wpcom/v2/read/interests`). A topic's sites are the `recommended_blogs` card of
 //   `GET wpcom/v2/read/tags/{tag}/cards`, the "Sites to follow" beside a tag's page in the Reader.
 
+/// A post Browse shows a site by: its title, when, and its image (the featured one, or the first in the post).
+struct BrowseStory: Hashable, Codable {
+    var postID: Int?
+    var title: String
+    var date: String?
+    var url: String?
+    var image: String?
+
+    var dateValue: Date? { date.flatMap { ISO8601DateFormatter().date(from: $0) } }
+
+    /// "Dec 9", or "Dec 9, 2025" when it isn't this year.
+    var when: String? {
+        guard let d = dateValue else { return nil }
+        let thisYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
+        return d.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+    }
+
+    /// The image at about `width` points (twice that in pixels) when WordPress.com can size it, as it can
+    /// for its own sites' uploads and anything it proxies; otherwise as it is.
+    func image(width: Int) -> URL? {
+        guard let image, var parts = URLComponents(string: image), let host = parts.host else { return nil }
+        guard host.hasSuffix("wordpress.com") || host.hasSuffix("wp.com") else { return parts.url }
+        let sizing: Set<String> = ["w", "h", "resize", "fit", "crop"]
+        parts.queryItems = (parts.queryItems ?? []).filter { !sizing.contains($0.name) } + [URLQueryItem(name: "w", value: String(width * 2))]
+        return parts.url
+    }
+
+    /// From a post as WordPress.com sends it: its featured image, else its thumbnail, else the first image in it.
+    /// Nil when it has no title (nothing to show it by).
+    init?(postID: Int?, title: String?, date: String?, url: String?, featured: String?, thumbnail: String?, content: String?) {
+        let t = (title ?? "").plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        self.postID = postID
+        self.title = t
+        self.date = date
+        self.url = url
+        let pick = [featured, thumbnail, content.flatMap(Self.firstImage)].compactMap { $0 }.first { !$0.isEmpty }
+        image = pick?.replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    init(postID: Int? = nil, title: String, date: String? = nil, url: String? = nil, image: String? = nil) {
+        self.postID = postID; self.title = title; self.date = date; self.url = url; self.image = image
+    }
+
+    /// The first `<img src>` in a post's HTML, skipping emoji and tracking pixels.
+    nonisolated static func firstImage(in html: String) -> String? {
+        let pattern = #"<img[^>]+src=["']([^"']+)["']"#
+        guard let re = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+        for m in re.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let r = Range(m.range(at: 1), in: html) else { continue }
+            let src = String(html[r])
+            let skip = ["emoji", "smilies", "smileys", "pixel.wp.com", "gravatar.com/avatar", ".svg"]
+            if src.hasPrefix("http"), !skip.contains(where: src.contains) { return src }
+        }
+        return nil
+    }
+}
+
 /// A topic in Browse: one of your Reader tags, or one WordPress.com suggests.
 struct BrowseTopic: Identifiable, Hashable, Codable {
     let slug: String
@@ -31,6 +89,9 @@ final class BrowseStore: ObservableObject {
     @Published private(set) var topicSites: [String: [SiteCandidate]] = [:]
     /// The sections that couldn't load, so each can say so and offer to try again.
     @Published private(set) var failed: Set<Section> = []
+    /// Each listed site's newest post, by site (`SiteCandidate.id`), for the sites that didn't come with one.
+    /// Fills in after its list shows. A stored nil: looked, there's none to show.
+    @Published private(set) var stories: [String: BrowseStory?] = [:]
     enum Section: Hashable { case picks, recommended, topics, topic }
 
     private let send: Send
@@ -70,7 +131,7 @@ final class BrowseStore: ObservableObject {
     /// Signed out: nothing of the last account stays, on screen or on disk.
     func reset() {
         account += 1
-        picks = nil; recommended = nil; topics = []; topic = nil; topicSites = [:]; failed = []; loadedAt = nil
+        picks = nil; recommended = nil; topics = []; topic = nil; topicSites = [:]; failed = []; loadedAt = nil; stories = [:]
         if let cacheURL { try? FileManager.default.removeItem(at: cacheURL) } // and if it can't, `owner` still guards it
     }
 
@@ -124,6 +185,7 @@ final class BrowseStore: ObservableObject {
                     if let found {
                         let picked = Set(self.picks?.map(\.id) ?? [])
                         self.recommended = self.hideFollowed(found, subs).filter { !picked.contains($0.id) }
+                        await self.loadStories(self.recommended ?? [], current)
                     } else if self.recommended == nil { self.recommended = []; self.failed.insert(.recommended) }
                 }
                 group.addTask { @MainActor in
@@ -138,8 +200,10 @@ final class BrowseStore: ObservableObject {
                     // A topic's sites from disk stay while its new list loads.
                     let sites = await self.fetchTopic(first.slug)
                     guard current() else { return }
-                    if let sites { self.topicSites[first.slug] = self.hideFollowed(sites, subs) }
-                    else if self.topicSites[first.slug] == nil, self.topic == first { self.failed.insert(.topic) }
+                    if let sites {
+                        self.topicSites[first.slug] = self.hideFollowed(sites, subs)
+                        await self.loadStories(self.topicSites[first.slug] ?? [], current)
+                    } else if self.topicSites[first.slug] == nil, self.topic == first { self.failed.insert(.topic) }
                 }
             }
         } onCancel: {
@@ -170,6 +234,7 @@ final class BrowseStore: ObservableObject {
         var topics: [BrowseTopic]
         var topic: BrowseTopic?
         var topicSites: [String: [SiteCandidate]]
+        var stories: [String: BrowseStory]?
     }
 
     /// The last lists from disk, minus anything you've followed since, if what you follow is known.
@@ -182,12 +247,17 @@ final class BrowseStore: ObservableObject {
         topics = saved.topics
         topic = saved.topic
         topicSites = saved.topicSites.mapValues(hide)
+        stories = (saved.stories ?? [:]).mapValues { Optional($0) }
     }
 
     private func save() {
         guard let cacheURL, let owner = owner(), picks?.isEmpty == false || recommended?.isEmpty == false else { return }
+        let shownTopic = topic.flatMap { t in topicSites[t.slug].map { [t.slug: $0] } } ?? [:]
+        // Only the stories of sites that are listed, so the file doesn't grow with every refresh.
+        let listed = Set(((recommended ?? []) + shownTopic.values.flatMap { $0 }).map(\.id))
         let saved = Saved(owner: owner, picks: picks, recommended: recommended, topics: topics, topic: topic,
-                          topicSites: topic.flatMap { t in topicSites[t.slug].map { [t.slug: $0] } } ?? [:])
+                          topicSites: shownTopic,
+                          stories: stories.reduce(into: [:]) { out, e in if listed.contains(e.key), let s = e.value { out[e.key] = s } })
         guard let data = try? JSONEncoder().encode(saved) else { return }
         try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: cacheURL, options: .atomic)
@@ -204,6 +274,7 @@ final class BrowseStore: ObservableObject {
         let picked = Set(picks?.map(\.id) ?? [])
         recommended = found.map { hideFollowed($0, subs).filter { !picked.contains($0.id) } } ?? []
         if found == nil { failed.insert(.recommended) }
+        await loadStories(recommended ?? []) { account == self.account && !Task.isCancelled }
         save()
     }
 
@@ -214,8 +285,34 @@ final class BrowseStore: ObservableObject {
         let account = self.account
         let found = await fetchTopic(t.slug)
         guard account == self.account, !Task.isCancelled else { return }
-        if let found { topicSites[t.slug] = hideFollowed(found, subs); save() }
-        else if topic == t { failed.insert(.topic) }
+        if let found {
+            topicSites[t.slug] = hideFollowed(found, subs)
+            await loadStories(topicSites[t.slug] ?? []) { account == self.account && !Task.isCancelled }
+            save()
+        } else if topic == t { failed.insert(.topic) }
+    }
+
+    /// The post a row shows its site by: the editors' pick, or its newest once that's in.
+    func story(for site: SiteCandidate) -> BrowseStory? {
+        if let s = site.story { return s }
+        return stories[site.id] ?? nil
+    }
+
+    /// Each site's newest post, all at once, for every listed site the editors didn't pick a post of. Each shows
+    /// as it arrives, replacing the one from the last load (or from disk), which stays until then and stays
+    /// if the new one can't load.
+    private func loadStories(_ sites: [SiteCandidate], _ current: @escaping () -> Bool) async {
+        let needed = sites.filter { $0.story == nil }
+        guard !needed.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for site in needed {
+                group.addTask { @MainActor in
+                    let found = await self.fetchStory(site)
+                    guard current(), let found else { return }
+                    self.stories[site.id] = .some(found)
+                }
+            }
+        }
     }
 
     /// Drops sites you follow, and lists sites with their own icon before those without one (keeping
@@ -242,6 +339,42 @@ final class BrowseStore: ObservableObject {
         return Self.recommended(from: data)
     }
 
+    /// A site's newest post. Nil: couldn't load. `.some(nil)`: it has none worth showing.
+    func fetchStory(_ site: SiteCandidate) async -> BrowseStory?? {
+        let path = site.blogID.map { "read/sites/\($0)/posts?number=1" } ?? site.feedID.map { "read/feed/\($0)/posts?number=1" }
+        guard let path, let data = try? await send(path, "v1.2", "GET", nil) else { return nil }
+        return Self.story(from: data)
+    }
+
+    /// The first post of a list of posts. Nil: not a list of posts.
+    nonisolated static func story(from data: Data) -> BrowseStory?? {
+        struct Response: Decodable { let posts: [Post]? }
+        guard let r = try? JSONDecoder().decode(Response.self, from: data), let posts = r.posts else { return nil }
+        return .some(posts.first.flatMap(\.story))
+    }
+
+    /// A post as WordPress.com sends it, for its story.
+    struct Post: Decodable {
+        struct Thumbnail: Decodable { let URL: String? }
+        let ID: Flex?; let title: String?; let date: String?; let URL: String?
+        let featured_image: String?; let post_thumbnail: Thumbnail?; let content: String?
+        enum K: String, CodingKey { case ID, title, date, URL, featured_image, post_thumbnail, content }
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: K.self)
+            ID = try? c.decode(Flex.self, forKey: .ID)
+            title = try? c.decode(String.self, forKey: .title)
+            date = try? c.decode(String.self, forKey: .date)
+            URL = try? c.decode(String.self, forKey: .URL)
+            featured_image = try? c.decode(String.self, forKey: .featured_image)
+            post_thumbnail = try? c.decode(Thumbnail.self, forKey: .post_thumbnail) // `null` or `false` for none
+            content = try? c.decode(String.self, forKey: .content)
+        }
+        var story: BrowseStory? {
+            BrowseStory(postID: ID?.int, title: title, date: date, url: URL, featured: featured_image,
+                        thumbnail: post_thumbnail?.URL, content: content)
+        }
+    }
+
     /// Your Reader tags first, then WordPress.com's popular interests.
     func fetchTopics() async -> [BrowseTopic]? {
         async let mine = send("read/tags", "v1.2", "GET", nil)
@@ -262,7 +395,7 @@ final class BrowseStore: ObservableObject {
     // MARK: Decoding
     // IDs arrive as numbers or strings; an empty or missing value means there isn't one.
 
-    private struct Flex: Decodable {
+    struct Flex: Decodable {
         let value: String?
         init(from d: Decoder) throws {
             let c = try d.singleValueContainer()
@@ -307,17 +440,21 @@ final class BrowseStore: ObservableObject {
             }
             let posts: [Post]?
         }
+        struct Stories: Decodable { let posts: [Post]? }
         guard let r = try? JSONDecoder().decode(Response.self, from: data), let posts = r.posts else { return nil }
+        // The picked posts themselves, read leniently on their own, so an odd image field never loses the list.
+        let stories = (try? JSONDecoder().decode(Stories.self, from: data))?.posts ?? []
         var seen = Set<String>()
-        return posts.compactMap { p -> SiteCandidate? in
+        return posts.enumerated().compactMap { i, p -> SiteCandidate? in
                 let s = p.meta?.data?.site
                 guard p.site_is_private != true, s?.is_private != true else { return nil }
                 let title = (p.title ?? "").plainText
                 let about = s?.description.flatMap { $0.plainText.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
                     ?? (title.isEmpty ? nil : "Picked: “\(title)”")
-                guard let c = site(blog: p.site_ID?.int, feed: p.feed_ID?.int, name: p.site_name, url: p.site_URL, feedURL: p.feed_URL,
+                guard var c = site(blog: p.site_ID?.int, feed: p.feed_ID?.int, name: p.site_name, url: p.site_URL, feedURL: p.feed_URL,
                                    about: about, followers: s?.subscribers_count, icon: s?.icon?.img ?? p.site_icon?.img),
                       seen.insert(c.id).inserted else { return nil }
+                c.story = stories.count == posts.count ? stories[i].story : nil
                 return c
         }
     }
