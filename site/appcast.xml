@@ -1,6 +1,32 @@
-<?xml version="1.0" standalone="yes"?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
         <title>Dispatch</title>
+        <item>
+            <title>0.7.0</title>
+            <pubDate>Thu, 31 Dec 2026 13:12:52 -0500</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.7.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<h2>Dispatch 0.7.0</h2>
+<ul>
+  <li><strong>Signed by Apple.</strong> Dispatch is signed and notarized now, so it opens without a warning.</li>
+  <li><strong>A sidebar.</strong> Notifications, Reader, Browse, Saved and Later sit down the left, a click or <kbd>⌘1</kbd> to <kbd>⌘5</kbd> away, in the menu bar and in a window alike.</li>
+  <li><strong>Browse.</strong> Find blogs to follow in Editor's picks, Recommended for you and By topic, shown by their latest stories. Click one to read it, and follow a site with one click.</li>
+  <li><strong>Your sites.</strong> See everything you follow in one list, choose which sites notify you or email you, and unfollow.</li>
+  <li><strong>Posts open beside the list.</strong> The reader opens to the right of the list, so the list stays where it was.</li>
+  <li><strong>Settings.</strong> A proper Settings window (<kbd>⌘,</kbd>), with a new choice: open comments below the post or in a column beside it.</li>
+  <li><strong>Send Feedback.</strong> Report a bug or suggest an idea from the gear menu or the Help menu, with a screenshot if you like.</li>
+  <li><strong>Like and save from a notification.</strong> The post a notification is about has the same star and bookmark as in the Reader.</li>
+  <li><strong>Safer sign-in.</strong> Your WordPress.com sign-in no longer shows in the browser's address bar or history.</li>
+  <li>A like or save that doesn't go through now says so. Videos and other embeds keep their shape. Opening Dispatch twice brings up the one that's running.</li>
+</ul>
+]]></description>
+            <enclosure url="https://dispatchapp.space.fast/releases/Dispatch-0.7.0.zip" length="5344828" type="application/octet-stream" sparkle:edSignature="JRpKIKItSoV9T2s1Luh1AVv9QgFUwBDHrqlKEZAhgmN5Fok7VMbdJEmdkMsfVi6SxgRIjYCCTkfivJ2NJtqODQ=="></enclosure>
+        </item>
     </channel>
-</rss>
+</rss><!-- sparkle-signatures:
+edSignature: 0vVGkNThryIP4/oKqTNOyzWS4VaafDkTN0dtPgZqLZ6YfrKZr4UUt+UUZ9gx7og4LWoaDWX1oNZZ6fGL/8hkCg==
+length: 2614
+-->
