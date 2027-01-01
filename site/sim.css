@@ -236,9 +236,10 @@
 .sim-dhead .spacer { flex: 1; }
 .sim-pos { color: var(--s-muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-right: 4px; }
 .sim-icon.on { color: var(--s-accent); }
-.sim-like { height: 26px; min-width: 26px; padding: 0 5px; border-radius: 7px; display: flex; align-items: center; gap: 3px; color: var(--s-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.sim-like { height: 26px; min-width: 26px; padding: 0 5.5px; border-radius: 7px; display: flex; align-items: center; gap: 1.5px; color: var(--s-muted); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .sim-like:hover { background: var(--s-fill); }
-.sim-like svg { width: 16.5px; height: 16.5px; } /* SF "star" at 13pt medium, like the toolbar's other icons */
+.sim-like svg { width: 16px; height: 16px; } /* SF "star" at 13pt medium, like the toolbar's other icons */
+.sim-icon[data-a="save"] svg { width: 16px; height: 16px; } /* SF "bookmark" at 13pt is as tall as the star */
 .sim-like.liked { color: var(--s-like); }
 .sim-likes { display: inline-flex; align-items: center; gap: 2px; vertical-align: -1px; }
 .sim-likes svg { width: 11.5px; height: 11.5px; } /* the SF Symbols' size at 11pt */

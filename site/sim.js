@@ -64,10 +64,10 @@
         later: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/>`,
         settings: `<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>`,
       }).map(([k, d]) => [k, `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`])),
-      x: svg(`<path d="M4 4l8 8M12 4l-8 8"/>`),
+      x: svg(`<path d="M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"/>`, 1.7), // SF "xmark" at 11.5pt semibold (ToolbarIcon)
       mark: svg(`<path d="M4 1.8h8v12.4l-4-2.8-4 2.8z"/>`),
       markFill: `<svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 1.8h8v12.4l-4-2.8-4 2.8z"/></svg>`,
-      safari: svg(`<circle cx="8" cy="8" r="6.3"/><path d="M10.6 5.4 9 9 5.4 10.6 7 7z"/>`),
+      safari: svg(`<circle cx="8" cy="8" r="6.1"/><path d="M10.6 5.4 9 9 5.4 10.6 7 7z"/>`),
       up: svg(`<path d="M4 10l4-4 4 4"/>`),
       down: svg(`<path d="M4 6l4 4 4-4"/>`),
       bubbles: `<svg class="bub" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3.5A2.5 2.5 0 0 1 4.5 1h5A2.5 2.5 0 0 1 12 3.5v3A2.5 2.5 0 0 1 9.5 9H6l-3 2.3V8.6A2.5 2.5 0 0 1 2 6.5z"/><path opacity=".55" d="M13 5v2.5A3.5 3.5 0 0 1 9.5 11H7.4c.4.6 1.2 1 2.1 1H12l2.5 2v-2.3A2 2 0 0 0 15 10.5V7a2 2 0 0 0-2-2z"/></svg>`,

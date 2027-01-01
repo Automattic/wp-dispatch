@@ -99,7 +99,7 @@ struct RemindMenu: View {
             RemindItems(id: id, remind: remind, flat: true)
         } label: {
             Image(systemName: set == nil ? "alarm" : "alarm.fill")
-                .font(ToolbarIcon.font)
+                .font(ToolbarIcon.font(for: "alarm"))
                 .foregroundStyle(set == nil ? Color.secondary : Color.accentColor)
                 .frame(width: 26, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.08 : 0)))

@@ -99,7 +99,9 @@ struct LikeButton: View {
     var body: some View {
         let liked = state?.liked ?? false
         Button(action: action) {
-            HStack(spacing: 3) {
+            // The count is tucked against the star so the pair reads as one item, and the padding
+            // matches an IconButton's margin around its glyph, so the gaps either side stay even.
+            HStack(spacing: 1.5) {
                 LikeStar(liked: state?.liked, size: ToolbarIcon.size, weight: ToolbarIcon.weight)
                 if let count = state?.count, count > 0 {
                     Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -108,7 +110,7 @@ struct LikeButton: View {
             }
             .foregroundStyle(liked ? Color.like : Color.secondary)
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: state?.count)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 5.5)
             .frame(minWidth: 26, minHeight: 26)
             .contentShape(Rectangle())
         }
@@ -362,10 +364,27 @@ struct WindowDragArea: NSViewRepresentable {
 /// One size and weight for every icon button: the reader's toolbar (like, save, remind, open, close,
 /// back) and the IconButtons elsewhere (refresh, back to top, Browse, Following, Later, comments),
 /// so no symbol looks bigger or bolder than its neighbours.
+///
+/// One point size isn't one optical size: SF Symbols that fill a circle (alarm, safari) carry more ink
+/// than a bookmark or a star at the same size and read bigger and heavier, and the ✕'s thin diagonals
+/// read lighter than the rest. `font(for:)` trims those few so the row reads as one even set.
 enum ToolbarIcon {
     static let size: CGFloat = 13
     static let weight: Font.Weight = .medium
     static var font: Font { .system(size: size, weight: weight) }
+
+    /// The font for one symbol, with its optical correction. Filled variants share their outline's.
+    static func font(for symbol: String) -> Font {
+        let base = symbol.replacingOccurrences(of: ".fill", with: "")
+        let (size, weight) = optical[base] ?? (Self.size, Self.weight)
+        return .system(size: size, weight: weight)
+    }
+
+    private static let optical: [String: (CGFloat, Font.Weight)] = [
+        "xmark": (11.5, .semibold), // its diagonals read thin and its corners reach the box's edges
+        "alarm": (12, .medium),     // a full circle plus bells and feet: the heaviest of the set
+        "safari": (12, .medium),    // a full circle with a needle
+    ]
 }
 
 struct IconButton: View {
@@ -385,7 +404,7 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(ToolbarIcon.font)
+                .font(ToolbarIcon.font(for: symbol))
                 .foregroundStyle(tint ?? .secondary)
                 .frame(width: 26, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
