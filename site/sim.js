@@ -17,6 +17,10 @@
   const BASE = document.currentScript.src;
   const ICON = new URL("icon.png", BASE).href; // the app icon, for the Dock and ⌘-Tab
   const IMG = (path) => new URL(path, BASE).href;
+  // On a touch screen, what the page asks visitors to do says tap, and there are no keys to mention.
+  const TOUCH = matchMedia("(hover: none)").matches;
+  const PHONE_PAGE = matchMedia("(max-width: 559px)"); // as index.html, where the demos go edge to edge
+  if (TOUCH) document.querySelectorAll("[data-tap]").forEach((el) => (el.textContent = el.dataset.tap));
   // The Automattic-only parts (P2s). a8c/demo-data.json sits on a path only the Automattic Spacefast team can open
   // (see Bond's areas/felix/dispatch/docs/site-access.md). If it loads, this visitor is signed in to Automattic: add the
   // P2s to the demo and show the [data-a8c] parts. Anyone else gets a sign-in page or an error, and the public page.
@@ -252,7 +256,9 @@
           + remindChoices().map(([title, when], i) => `<button data-a="remindAt" data-v="${i}">${title} — ${describeWhen(when)}</button>`).join("")
           + (set ? `<hr><button data-a="remindCancel">Cancel Reminder</button>` : "");
         const b = detail.querySelector('[data-a="remindMenu"]'), base = sim.getBoundingClientRect(), r = b?.getBoundingClientRect();
-        if (r) { menu.style.left = (r.left - base.left) / st.scale - 4 + "px"; menu.style.top = (r.bottom - base.top) / st.scale + 4 + "px"; menu.style.right = "auto"; }
+        // On a phone the shot ends just past the toolbar, so the menu is kept inside it.
+        const at = r && (r.left - base.left) / st.scale - 4;
+        if (r) { menu.style.left = (sim.classList.contains("phone") ? Math.min(at, st.view.x + st.view.w - menu.offsetWidth - 4) : at) + "px"; menu.style.top = (r.bottom - base.top) / st.scale + 4 + "px"; menu.style.right = "auto"; }
         return;
       }
       // As NavRail's gear menu: Settings… on top, then quick actions. Every setting lives in the Settings window.
@@ -595,7 +601,10 @@
         </div>`).join("")}</div>
         <div class="sim-composer">
           ${st.replyTo ? `<div class="sim-replyto">↩ Replying to ${P[list.find((x) => x.id === st.replyTo).who][0]}</div>` : ""}
-          <div class="sim-field"><div${dt("comments.field")} class="sim-input ${st.typing ? "typing" : ""}">${st.draft ? esc(st.draft) : st.typing ? "" : st.replyTo ? "Write a reply…" : "Add a comment…"}</div>
+          <div class="sim-field">${TOUCH
+            // A touch screen has no keys to catch, so it gets a real field for the on-screen keyboard (see .sim-typebox).
+            ? `<label${dt("comments.field")} class="sim-input sim-typebox ${st.typing ? "typing" : ""}"><input class="sim-type" enterkeyhint="send" value="${esc(st.draft)}" placeholder="${st.replyTo ? "Write a reply…" : "Add a comment…"}" aria-label="Comment"></label>`
+            : `<div${dt("comments.field")} class="sim-input ${st.typing ? "typing" : ""}">${st.draft ? esc(st.draft) : st.typing ? "" : st.replyTo ? "Write a reply…" : "Add a comment…"}</div>`}
           <button class="sim-send ${st.draft ? "ready" : ""}" data-a="send" title="Send (⌘↩)">${I.send}</button></div>
         </div>`;
       list.forEach((cm) => delete cm.fresh);
@@ -609,7 +618,6 @@
       $(".sim-w").classList.toggle("on", st.open && !st.detached);
       panel.classList.toggle("window", !!st.detached);
       $(".sim-dock").classList.toggle("running", !!(st.detached || st.dock));
-      panel.classList.toggle("wide", st.sel !== null || !!st.detached); // a window always has room for the reader
       renderHead(); renderFilters(); renderRows(swapRows); renderDetail(); renderMenu(); renderSettings(); renderFeedback();
       if (cardFor && !sim.contains(cardFor)) hideCard();
       fit();
@@ -719,6 +727,7 @@
         st.replyTo = v ? Number(v) : null; st.typing = true;
         if (!st.commentsOpen) st.commentsOpen = true;
         st.scrollTo = "end"; renderComments(true);
+        if (TOUCH && tapped) $(".sim-type")?.focus(); // inside the tap, so the keyboard comes up
       },
       type(text) { st.typing = true; st.draft = text; st.scrollTo = "end"; renderComments(); },
       send() {
@@ -809,18 +818,34 @@
     };
 
     // Clicks: real ones pause the tour; the tour's own are synthetic (isTrusted false).
+    let tapped = false; // the action running now came from a real click or tap
     sim.addEventListener("click", (e) => {
       const el = e.target.closest("[data-a]");
       if (e.isTrusted) stopTour();
+      // A finger can't rest on a face, so on a touch screen a tap opens its card instead, and the next tap closes it.
+      if (TOUCH && e.isTrusted) {
+        const face = e.target.closest("[data-card]");
+        if (face && !card.contains(face)) { showCard(face); return; }
+        if (cardFor && !card.contains(e.target)) { hideCard(); return; }
+      }
+      tapped = e.isTrusted;
       if (st.menu && !["menu", "menuItem", "menuToggle", "menuCount", "remindMenu", "remindAt", "remindCancel"].includes(el?.dataset.a)) { st.menu = false; renderHead(); renderMenu(); }
-      if (!el) return;
+      if (!el) { tapped = false; return; }
       A[el.dataset.a](el.dataset.v);
+      tapped = false;
+    });
+    // Typing in the touch comment field (see renderComments). It isn't re-rendered while typing, so the keyboard stays up.
+    sim.addEventListener("input", (e) => {
+      if (!e.target.matches(".sim-type")) return;
+      stopTour(); st.typing = true; st.draft = e.target.value;
+      e.target.closest(".sim-field").querySelector(".sim-send").classList.toggle("ready", !!st.draft);
     });
     sim.addEventListener("change", (e) => {
       if (e.target.dataset.change === "count") { st.count = e.target.value; renderHead(); }
     });
     sim.addEventListener("keydown", (e) => {
       hideCard();
+      if (e.target.matches?.(".sim-type")) { if (e.key === "Enter") { e.preventDefault(); A.send(); } return; }
       // Typing in the feedback form is typing, not shortcuts.
       if (e.target.closest?.("textarea, select")) { if (e.isTrusted) stopTour(); if (e.key === "Escape") A.closeFeedback(); return; }
       if (e.key === "," && e.metaKey) { e.preventDefault(); A.settings(); return; }
@@ -912,14 +937,21 @@
     // ---------------------------------------------------------------- scale to fit
     // Stages 900px and wider show the top 1000×600 of the desk. The page's columns get a fixed
     // frame the shape of the whole screen: a close-up of the menu bar and list, then the camera
-    // pulls back to the whole screen when the reader opens. Phones are too narrow for that wide shot, so their camera follows the action
-    // instead: the list, then the reader.
+    // pulls back to the whole screen when the reader opens. Narrower columns are too narrow for that wide shot, so their
+    // camera follows the action instead: the list, then the reader.
     const CAMERA = { list: { x: 570, y: 26, w: 420, h: 570 }, reader: { x: 30, y: 26, w: 560, h: 570 },
       // Popped out, the window sits mid-desk: its Rail and list on the left, the reader on the right.
       windowList: { x: 20, y: 84, w: 470, h: 516 }, windowReader: { x: 460, y: 84, w: 520, h: 516 } };
+    // Phones (the page is one column and the demo runs edge to edge) get the .phone layout in sim.css: the reader is as
+    // wide as the list and opens in its place, so one frame holds either at a readable size. Popped out, their window
+    // sits mid-desk and the frame takes in the Dock below it, about as tall as the panel shot so the page barely moves.
+    const PHONE = { panel: { x: 575, y: 0, w: 390, h: 596 }, window: { x: 280, y: 26, w: 440, h: 664 } };
     const SHOT = { list: { x: 570, y: 0, w: 420, h: 590 }, panel: { x: 0, y: 0, w: 1000, h: DESK_H } }; // the list shot reaches the Rail's gear
     function fit() {
-      const width = root.clientWidth;
+      const width = root.clientWidth, phone = width < 560 && PHONE_PAGE.matches;
+      sim.classList.toggle("phone", phone);
+      // A window always has room for the reader, except on a phone, where the reader takes the list's place.
+      panel.classList.toggle("wide", st.sel !== null || (!!st.detached && !phone));
       let scale, x = 0, y = 0, h;
       if (width >= 900) {
         scale = Math.min(1, width / 1000); h = 600 * scale;
@@ -934,8 +966,9 @@
         x = -left * scale; y = -top * scale;
         st.view = { x: left, w };
       } else {
-        // Centered on the list or reader; a stage with room to spare shows more desk, never past its edges.
-        const r = st.detached ? (st.sel !== null ? CAMERA.windowReader : CAMERA.windowList)
+        // Centered on the list or reader (on a phone, its one frame); a stage with room to spare shows more desk, never past its edges.
+        const r = phone ? (st.detached ? PHONE.window : PHONE.panel)
+          : st.detached ? (st.sel !== null ? CAMERA.windowReader : CAMERA.windowList)
           : st.open && st.sel !== null ? CAMERA.reader : CAMERA.list;
         scale = Math.min(1.1, width / r.w); h = r.h * scale;
         const w = width / scale, left = Math.min(Math.max(r.x + r.w / 2 - w / 2, 0), 1000 - w);
@@ -943,6 +976,8 @@
         st.view = { x: left, w };
       }
       keyHint.style.left = st.view.x + st.view.w / 2 + "px"; // key hints stay in shot
+      // So do Settings and Send Feedback, which sit mid-desk on a computer.
+      for (const win of sim.querySelectorAll(".sim-win")) win.style.left = phone ? st.view.x + st.view.w / 2 + "px" : "";
       sim.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
       root.style.height = h + "px";
       st.scale = scale;
@@ -997,11 +1032,14 @@
       cursor.classList.toggle("show", on);
     }
     function halt() { token++; setPlaying(false); }
-    function stopTour() { handedOver = true; if (!playing) return; halt(); caption("Your turn. Click around, or use j, k, l, s and esc."); }
+    function stopTour() { handedOver = true; if (!playing) return; halt(); caption(TOUCH ? "Your turn. Tap around." : "Your turn. Click around, or use j, k, l, s and esc."); }
 
     // Pretend cursor: glide to an element, ripple, then click it for real.
     let cx = 700, cy = 300;
     async function point(sel, t, { click = true, dx = 0, dy = 0 } = {}) {
+      // On a phone the reader covers the list, so close it before pointing at anything in the list or the Rail.
+      if (sim.classList.contains("phone") && !st.detached && st.sel !== null && typeof sel === "string"
+        && sim.querySelector(sel)?.closest(".sim-list")) await point('[data-a="close"]', t);
       const el = typeof sel === "string" ? sim.querySelector(sel) : sel;
       if (!el) return;
       const r = el.getBoundingClientRect(), base = sim.getBoundingClientRect();
@@ -1159,7 +1197,7 @@
         do {
           reset(); await sleep(500, t);
           for (const name of names) await CHAPTERS[name](t);
-          if (names.length > 1) caption("That's Dispatch. Your turn: click around, or use j, k, l, s and esc.");
+          if (names.length > 1) caption(TOUCH ? "That's Dispatch. Your turn: tap around." : "That's Dispatch. Your turn: click around, or use j, k, l, s and esc.");
           await sleep(names.length > 1 ? 3000 : 2200, t);
         } while (loop);
         setPlaying(false);

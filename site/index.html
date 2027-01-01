@@ -7,7 +7,7 @@
 <meta name="description" content="A menu bar app for skimming your WordPress.com notifications and the blogs you follow.">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="icon.png">
-<link rel="stylesheet" href="sim.css?v=ad202c06ab">
+<link rel="stylesheet" href="sim.css?v=af173864f3">
 <style>
   /* Borrowed from wordpress.studio's look (style only): warm neutrals and faint lines, quiet tight headings,
      each demo on a rounded surface, wide pages with space between sections instead of rules, plain pill buttons. */
@@ -82,16 +82,16 @@
   .meta { color: var(--muted); font-size: 15px; }
   .rest { max-width: 820px; }
   /* Sections are set apart by space alone. Each row's half-gap above and below adds up to one section gap. */
-  .row {
+  section.row {
     display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: calc(48px + var(--inset)); align-items: center;
     padding: calc(var(--section) / 2) 0;
   }
-  .row:first-of-type { margin-top: calc(var(--section) / 2); }
-  .row:nth-of-type(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
-  .row:nth-of-type(even) .copy { order: 2; }
+  section.row:first-of-type { margin-top: calc(var(--section) / 2); }
+  section.row:nth-of-type(even) { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); }
+  section.row:nth-of-type(even) .copy { order: 2; }
   .kicker { margin: 0 0 12px; color: var(--accent); font-size: 15px; font-weight: 500; }
-  .row h2 { margin: 0 0 16px; font-size: clamp(28px, 1.5rem + 1.2vw, 40px); font-weight: 400; line-height: 1.18; letter-spacing: var(--tracking); }
-  .row .copy p:not(.kicker) { margin: 0; color: var(--muted); font-size: 17px; }
+  section.row h2 { margin: 0 0 16px; font-size: clamp(28px, 1.5rem + 1.2vw, 40px); font-weight: 400; line-height: 1.18; letter-spacing: var(--tracking); }
+  section.row .copy p:not(.kicker) { margin: 0; color: var(--muted); font-size: 17px; }
   /* The demo's desktop sits right on the page, no frame around it. */
   .stage { margin: 0; min-width: 0; }
   .stage .sim-scale { border-radius: 14px; }
@@ -100,12 +100,16 @@
     font: 500 0.82em/1 -apple-system, BlinkMacSystemFont, sans-serif; padding: 3px 7px; border-radius: 6px;
     background: var(--surface); color: var(--text);
   }
-  .row .copy p.fine { margin-top: 12px; font-size: 15px; }
-  .row .copy strong { color: var(--text); font-weight: 500; }
+  section.row .copy p.fine { margin-top: 12px; font-size: 15px; }
+  section.row .copy strong { color: var(--text); font-weight: 500; }
   .demo-note { margin: calc(var(--section) / 2) 0 0; color: var(--muted); font-size: 15px; }
   @media (max-width: 820px) {
-    .row, .row:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); gap: calc(16px + var(--inset)); }
-    .row:nth-of-type(even) .copy { order: 0; }
+    section.row, section.row:nth-of-type(even) { grid-template-columns: minmax(0, 1fr); gap: calc(16px + var(--inset)); }
+    section.row:nth-of-type(even) .copy { order: 0; }
+  }
+  /* On a phone the demos run edge to edge, so the app's text is as close to its real size as the screen allows. */
+  @media (max-width: 559px) {
+    .stage .sim-scale { width: auto; margin: 0 calc(-1 * var(--gutter)); border-radius: 0; }
   }
   section.install { margin-top: 40px; }
   section.install h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; margin: 0 0 6px; }
@@ -141,7 +145,7 @@
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="notifications" data-sim-still="notifications"></div>
-      <figcaption class="sim-tour"><span class="sim-caption">Go ahead, click one. This is a working copy of the app.</span></figcaption>
+      <figcaption class="sim-tour"><span class="sim-caption" data-tap="Go ahead, tap one. This is a working copy of the app.">Go ahead, click one. This is a working copy of the app.</span></figcaption>
     </figure>
   </section>
   <section class="row" data-sim-row>
@@ -207,7 +211,7 @@
     </div>
     <figure class="stage">
       <div class="sim-scale" data-dispatch-sim="cards"></div>
-      <figcaption class="sim-tour"><button class="sim-play" data-sim-play type="button" aria-label="Play"></button><span class="sim-caption" data-sim-caption>Rest on a face or a site icon.</span></figcaption>
+      <figcaption class="sim-tour"><button class="sim-play" data-sim-play type="button" aria-label="Play"></button><span class="sim-caption" data-sim-caption data-tap="Tap a face or a site icon.">Rest on a face or a site icon.</span></figcaption>
     </figure>
   </section>
   <!-- Automattic only: sim.js keeps [data-a8c] parts for visitors who can open a8c/demo-data.json (a team-only path)
@@ -250,7 +254,7 @@
   </section>
 
   <div class="rest">
-    <p class="demo-note">Every demo on this page is the real layout with made-up people and posts. Click around in any of them, or press play to watch again.</p>
+    <p class="demo-note" data-tap="Every demo on this page is the real layout with made-up people and posts. Tap around in any of them, or press play to watch again.">Every demo on this page is the real layout with made-up people and posts. Click around in any of them, or press play to watch again.</p>
 
     <section class="install">
       <h2>Installing</h2>
@@ -273,6 +277,6 @@
   </div>
 </main>
 <footer><a href="releases/">Release notes</a> · <a href="#privacy">Privacy</a> · Dispatch signs in with your WordPress.com account and keeps your sign-in only on your Mac. Everyone in the demos is made up.</footer>
-<script src="sim.js?v=35dc32cae2"></script>
+<script src="sim.js?v=1d1ece8ec4"></script>
 </body>
 </html>
